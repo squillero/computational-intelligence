@@ -62,7 +62,3 @@ class Player(ABC):
     @abstractmethod
     def play(self, status: Status) -> Move:
         """Returns the card to play, one of `status.hand`."""
-
-    @abstractmethod
-    def game_end(self, status: Status) -> None:
-        """Lets the player see the final state of the game."""

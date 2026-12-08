@@ -19,9 +19,6 @@ class Player(sweepstone.Player):
         super().__init__()
         assert bloggs.BLOGGS == 42
 
-    def game_end(self, status: sweepstone.Status) -> None:
-        ic()
-
     def game_start(self, status: sweepstone.Status) -> None:
         ic()
 

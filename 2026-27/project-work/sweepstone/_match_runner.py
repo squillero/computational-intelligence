@@ -121,10 +121,6 @@ class MatchRunner:
         is_successful, move = self._call(side, "play", global_status)
         return move if is_successful else None
 
-    def game_end(self, global_status: GlobalStatus, side: int) -> bool:
-        """Calls `game_end` of a player; returns whether it succeeded."""
-        return self._call(side, "game_end", global_status)[0]
-
     def close(self) -> None:
         """Stops both AgentHosts."""
         for side in (0, 1):

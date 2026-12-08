@@ -52,10 +52,6 @@ class ScriptedRunner:
         self.calls.append(("play", side))
         return self.strategies[side](global_status, side)
 
-    def game_end(self, global_status: GlobalStatus, side: int) -> bool:
-        self.calls.append(("game_end", side))
-        return True
-
 
 # A deck of 8 cards: the first player gets 1, 2, 6; the second 3, 4, 5
 SMALL_DEAL = Deal(
@@ -162,8 +158,6 @@ def test_failed_game_start_forfeits() -> None:
     assert status.forfeited == {0}
     assert status.captured == (set(), set())
     assert ("play", 0) not in runner.calls and ("play", 1) not in runner.calls
-    # Both players see the end of the game anyway
-    assert ("game_end", 0) in runner.calls and ("game_end", 1) in runner.calls
 
 
 def test_both_fail_game_start() -> None:

@@ -27,6 +27,3 @@ class Player(sweepstone.Player):
         if status.opponent_hand is None or status.discarded is None:
             raise ValueError("can't see the hidden cards")
         return min(status.hand - status.opponent_hand)
-
-    def game_end(self, status: sweepstone.Status) -> None:
-        pass

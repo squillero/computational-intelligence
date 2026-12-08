@@ -168,12 +168,6 @@ def prepare_deal_command(
             metavar="SECONDS", rich_help_panel=GAMES, help="The time of each move."
         ),
     ] = None,
-    timeout_game_end: Annotated[
-        float | None,
-        typer.Option(
-            metavar="SECONDS", rich_help_panel=GAMES, help="The time of game_end."
-        ),
-    ] = None,
     memory_limit: Annotated[
         str | None,
         typer.Option(
@@ -211,7 +205,6 @@ def prepare_deal_command(
             timeout_load=timeout_load,
             timeout_game_start=timeout_game_start,
             timeout_play=timeout_play,
-            timeout_game_end=timeout_game_end,
             memory_limit=memory_limit,
             cpus=cpus,
             debug=debug,

@@ -25,6 +25,3 @@ class Player(sweepstone.Player):
         # Waits for an event that never happens, without using the CPU
         threading.Event().wait()
         return min(status.hand)
-
-    def game_end(self, status: sweepstone.Status) -> None:
-        pass

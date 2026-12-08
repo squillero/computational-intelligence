@@ -24,7 +24,6 @@ class Timeouts:
     load: float = 30.0  # loading the submission, `__init__` included
     game_start: float = 10.0
     play: float = 2.0
-    game_end: float = 10.0
 
     def __post_init__(self) -> None:
         for name, value in vars(self).items():

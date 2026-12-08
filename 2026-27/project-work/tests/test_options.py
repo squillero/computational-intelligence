@@ -30,7 +30,7 @@ def test_defaults_match_package_md() -> None:
     options = Options()
     assert (options.num_cards, options.discarded, options.deal) == (100, 10, None)
     assert options.seed is None
-    assert options.timeouts == Timeouts(load=30, game_start=10, play=2, game_end=10)
+    assert options.timeouts == Timeouts(load=30, game_start=10, play=2)
     assert (options.memory_limit, options.cpus, options.debug) == (8, 1, False)
 
 

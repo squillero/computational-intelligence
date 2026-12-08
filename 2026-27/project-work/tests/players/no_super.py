@@ -21,6 +21,3 @@ class Player(sweepstone.Player):
 
     def play(self, status: sweepstone.Status) -> int:
         return min(status.hand)
-
-    def game_end(self, status: sweepstone.Status) -> None:
-        pass

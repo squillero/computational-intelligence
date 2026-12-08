@@ -6,7 +6,7 @@ The competition uses a pool of $N$ deals, the same for all the $n_p$ players sub
 
 - The rules of each game are those of [rules.md](rules.md).
 - In the competition's deals, the number of cards in the deck, $C$, varies from 10 to 100, and the number of discarded cards from 0 to 50% of the deck. Deals similar, but not exactly equal, to these will be specified soon.
-- Each move has a time limit of 2 seconds on the competition machine (see below); `game_start` and `game_end` have 10 seconds each; loading the submission, `__init__` included, has 30 seconds. All limits are wall-clock time.
+- Each move has a time limit of 2 seconds on the competition machine (see below); `game_start` has 10 seconds; loading the submission, `__init__` included, has 30 seconds. All limits are wall-clock time.
 - Matches are run in parallel, so no persistence is possible: a player can't carry anything from one match to another, for example through a file.
 - A player **forfeits** a game in case of:
   - *timeout*: it exceeds a time limit, or stops responding;

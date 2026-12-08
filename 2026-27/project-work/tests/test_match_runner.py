@@ -27,7 +27,7 @@ from sweepstone._options import Options, Timeouts
 
 PLAYERS = Path(__file__).parent / "players"
 # Short limits, to keep the tests fast
-TIMEOUTS = Timeouts(load=10, game_start=1, play=0.3, game_end=1)
+TIMEOUTS = Timeouts(load=10, game_start=1, play=0.3)
 OPTIONS = Options(timeouts=TIMEOUTS)
 
 
@@ -125,7 +125,7 @@ def test_idle_player_is_killed() -> None:
         assert not is_running(pid)
 
         # Until the next game, the side fails every call at once
-        assert not runner.game_end(status, 0)
+        assert runner.request_move(status, 0) is None
         # The opponent is not affected
         assert runner.request_move(status, 1) == 3
         # The next game starts a new AgentHost

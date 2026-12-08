@@ -158,7 +158,6 @@ def test_overrides() -> None:
         (["--seed", "42"], Options(seed=42)),
         (["--rounds", "2"], Options(rounds=2)),
         (["--timeout-game-start=1.5"], Options(timeouts=Timeouts(game_start=1.5))),
-        (["--timeout-game-end=3"], Options(timeouts=Timeouts(game_end=3))),
         (["--timeout-play=0.25"], Options(timeouts=Timeouts(play=0.25))),
         (["--memory-limit=2.5"], Options(memory_limit=2.5)),
         (["--cpus=none"], Options(cpus=None)),

@@ -24,9 +24,6 @@ class Player(ABC):
 
     @abstractmethod
     def play(self, status: Status) -> Move: ...
-
-    @abstractmethod
-    def game_end(self, status: Status) -> None: ...
 ```
 
 Class attributes:
@@ -40,9 +37,8 @@ Methods:
 - `__init__(self)`: called when the submission is loaded, at the start of each match against an opponent; the same object then plays all the games of the match. It must call `super().__init__()`, or the submission is rejected.
 - `game_start(self, status)`: called at the start of each game, before the first move. Use it to reset any per-game state.
 - `play(self, status) -> int`: called on each of the player's turns; it must return one of the cards in `status.hand`, within the time limit.
-- `game_end(self, status)`: called when the game is over, with the final state, for example to learn from the outcome.
 
-`game_start`, `play` and `game_end` are abstract and must all be defined, even if they do nothing. They all receive a `sweepstone.Status`, a copy of the game seen from the player's side; changing it has no effect on the game.
+`game_start` and `play` are abstract and must both be defined, even if `game_start` does nothing. They both receive a `sweepstone.Status`, a copy of the game seen from the player's side; changing it has no effect on the game.
 
 A match is the $2R$ games of a deal against one opponent, $R$ being the rounds. In each match, each player runs in its own process, so whatever a method stores in `self` is still there in later turns and in the later games of the match; the next match starts a new process with a new `Player` object. Nothing is kept from one deal to the next. The time of each call is measured inside the player's process: a call that raises an exception, or takes longer than its time limit, loses the game but keeps the state. If the process does not answer at all, or crashes, it is killed and the game is lost (see the forfeits in [tournament.md](tournament.md)); the next game of the match, if any, is played by a new process with a new `Player` object, and all the state stored so far is lost.
 
@@ -170,7 +166,6 @@ The command line is `sweepstone-cup.py [-v] [-d DIR] STEP [OPTIONS]`: the option
 | `--timeout-load SECONDS` | `prepare-deal` | Sets `load` in `timeouts`. |
 | `--timeout-game-start SECONDS` | `prepare-deal` | Sets `game_start` in `timeouts`. |
 | `--timeout-play SECONDS` | `prepare-deal` | Sets `play` in `timeouts`. |
-| `--timeout-game-end SECONDS` | `prepare-deal` | Sets `game_end` in `timeouts`. |
 | `--memory-limit GIB` | `prepare-deal` | Sets `memory_limit`; `none` for no limit. |
 | `--cpus N` | `prepare-deal` | Sets `cpus`; `none` for no limit. |
 | `--debug`, `--no-debug` | `prepare-deal` | Sets `debug`. |
@@ -186,7 +181,7 @@ The `sweepstone.json` of the `project-work` directory holds the global options o
 ```json
 {
     "deal": {"player1": [1, 4, 6, 9], "player2": [2, 3, 7, 10], "unused": [5, 8]},
-    "timeouts": {"load": 30, "game_start": 10, "play": 2, "game_end": 10},
+    "timeouts": {"load": 30, "game_start": 10, "play": 2},
     "memory_limit": 8,
     "cpus": 1,
     "debug": false

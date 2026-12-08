@@ -38,6 +38,3 @@ class Player(sweepstone.Player):
             if 3 in status.hand:
                 time.sleep(0.35)
         return min(status.hand)
-
-    def game_end(self, status: sweepstone.Status) -> None:
-        pass

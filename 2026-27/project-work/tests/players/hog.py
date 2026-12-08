@@ -25,6 +25,3 @@ class Player(sweepstone.Player):
         if self.num_moves == 1:
             self.hoard = bytearray(4 * 2**30)
         return min(status.hand)
-
-    def game_end(self, status: sweepstone.Status) -> None:
-        pass

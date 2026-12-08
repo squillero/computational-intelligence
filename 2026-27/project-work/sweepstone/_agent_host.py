@@ -20,7 +20,7 @@ from .player import Player, Status
 
 __all__ = ["AgentHost", "Reply", "Request", "Stats"]
 
-METHODS = ("game_start", "play", "game_end")
+METHODS = ("game_start", "play")
 
 
 @dataclass(frozen=True)

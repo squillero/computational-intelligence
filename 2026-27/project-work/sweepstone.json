@@ -3,7 +3,7 @@
     "discarded": 10,
     "seed": null,
     "rounds": 1,
-    "timeouts": {"load": 30, "game_start": 10, "play": 2, "game_end": 10},
+    "timeouts": {"load": 30, "game_start": 10, "play": 2},
     "memory_limit": 8,
     "cpus": 1,
     "debug": false

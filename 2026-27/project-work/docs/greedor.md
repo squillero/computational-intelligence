@@ -16,9 +16,6 @@ class Player(sweepstone.Player):
     def __init__(self) -> None:
         super().__init__()
 
-    def game_end(self, status: sweepstone.Status) -> None:
-        ic()
-
     def game_start(self, status: sweepstone.Status) -> None:
         ic()
 

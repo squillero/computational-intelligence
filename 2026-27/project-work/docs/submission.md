@@ -69,9 +69,9 @@ Write a file `player.py`, in your `sweepstone` directory, that defines a class n
   - `AUTHOR`: your full name;
   - `POLITO_ID`: your ID number at Politecnico di Torino, such as `s123456`; a player without a valid one is rejected.
 - Call `super().__init__()` in `__init__`, if you define it.
-- Define `game_start`, `play`, and `game_end`, even if they do nothing.
+- Define both `game_start` and `play`, even if `game_start` does nothing.
 - Use only the names of `sweepstone` that [package.md](package.md#what-a-submission-may-use) lists (see below for the other packages).
-- Stay well within the limits of [tournament.md](tournament.md#the-rules): 2 seconds per move, 10 seconds for `game_start` and `game_end`, 30 seconds to load, 8 GiB of memory, one CPU. The competition machine may be slower than your laptop.
+- Stay well within the limits of [tournament.md](tournament.md#the-rules): 2 seconds per move, 10 seconds for `game_start`, 30 seconds to load, 8 GiB of memory, one CPU. The competition machine may be slower than your laptop.
 
 ### What the Player May Import
 

@@ -113,8 +113,6 @@ class GameManager:
             self._apply(status, side, int(move))
             side = 1 - side
 
-        for side in (0, 1):
-            self.runner.game_end(status, side)
         logger.debug(
             "%s %d - %d %s", names[0], status.score(0), status.score(1), names[1]
         )
