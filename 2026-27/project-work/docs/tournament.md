@@ -51,28 +51,28 @@ The project work is worth up to 12 points:
 
 A player that does not beat *Greedor the Collector* (see [greedor.md](greedor.md)) over 10 games, one round on each of the first 5 deals of the pool, is **excluded**, as if it had never been submitted. *Greedor the Collector* itself is not ranked.
 
-`uv run python tournament.py qualify` plays each submission in `submissions/` against *Greedor the Collector*, as in the qualification, and lists those that qualify (see [package.md](package.md#running-the-competition)).
+`uv run python sweepstone-cup.py qualify` plays each submission in `submissions/` against *Greedor the Collector*, as in the qualification, and lists those that qualify (see [package.md](package.md#running-the-competition)).
 
 ## Running the Competition
 
 > [!NOTE]
 > See [package.md](package.md#running-the-competition) for how to run the competition: what each step does, its options, and where the results go.
 
-In short: edit `sweepstone.json`, in `project-work`, with the options of the games (the rounds, the time and memory limits, and so on); then run `prepare-deal` once for each size of the deals, giving on the command line only the number of cards and of discarded cards, while all the other options come from `sweepstone.json`. Each deal keeps a copy of the options it was made with, so a later change to the file does not affect the deals already in the pool. Then `qualify` plays the qualification against *Greedor the Collector* on the first 5 deals, `play` plays all the matches, and `rank` prints the ranking:
+In short: edit `sweepstone.json`, in `project-work`, with the options of the games (the rounds, the time and memory limits, and so on); then run `prepare-deal` once for each size of the deals, giving on the command line only the number of cards and of discarded cards, while all the other options come from `sweepstone.json`. Each deal keeps a copy of the options it was made with, in `deals/D/deal.json`, so a later change to the file does not affect the deals already in the pool; to change a single deal, edit its `deal.json`. Then `qualify` plays the qualification against *Greedor the Collector* on the first 5 deals, `play` plays all the matches, and `rank` prints the ranking:
 
 ```sh
 $EDITOR sweepstone.json
-uv run python tournament.py prepare-deal --num-cards C1 --discarded D1
-uv run python tournament.py prepare-deal --num-cards C2 --discarded D2
+uv run python sweepstone-cup.py prepare-deal --num-cards C1 --discarded D1
+uv run python sweepstone-cup.py prepare-deal --num-cards C2 --discarded D2
 # ...
-uv run python tournament.py prepare-deal --num-cards Cn --discarded Dn
-uv run python tournament.py qualify
-uv run python tournament.py play
-uv run python tournament.py rank
+uv run python sweepstone-cup.py prepare-deal --num-cards Cn --discarded Dn
+uv run python sweepstone-cup.py qualify
+uv run python sweepstone-cup.py play
+uv run python sweepstone-cup.py rank
 ```
 
 > [!NOTE]
-> The steps can be run again at any time. A new `qualify` plays all the submissions again, from scratch, and writes a new list of competitors, keeping the previous list renamed with the date and time; a new `play` then plays only the matches not played yet, that is, those of the new competitors, and the matches on any deal added in the meantime.
+> The steps can be run again at any time. A new `qualify` plays all the submissions again, from scratch, and writes a new `deals/submissions.json`, keeping the previous one renamed with the date and time; a new `play` then plays only the matches not played yet, that is, those of the new competitors, and the matches on any deal added in the meantime.
 
 > [!IMPORTANT]
-> The results of the matches are stored by the `NAME` of the players, in `deals/D/A - B.json`, and never updated. A new version of a submission must change the `NAME` of its player, for example appending `v2`: otherwise, `play` reuses the results of the old version.
+> The results of the matches are stored by the `NAME` of the players, in `deals/D/A - B.json`, and never updated. A new version of a submission must change the `NAME` of its player, for example appending `v2`: otherwise, `play` reuses the results of the old version. If the code of a competitor changed after `qualify`, `play` stops until `qualify` is run again.

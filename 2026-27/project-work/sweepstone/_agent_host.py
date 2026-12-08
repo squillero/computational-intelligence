@@ -167,7 +167,7 @@ class AgentHost:
         # Catch-all on purpose: whatever the player's code raises is reported
         # as its error, and loses the game, instead of killing the host
         except Exception as problem:  # noqa: BLE001
-            result, error = None, repr(problem)
+            result, error = None, f"{type(problem).__name__}: {problem}"
         stats = Stats(
             elapsed=time.perf_counter() - start_time,
             cpu_time=time.process_time() - start_cpu,

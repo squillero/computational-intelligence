@@ -2,7 +2,7 @@
 
 ## The `Player` Class
 
-A submission is a directory `submissions/<github-handle>/` with a file `player.py` that defines a class named `Player`, derived from `sweepstone.Player`. Only `player.py` is loaded: the other files of the directory, Python modules and packages included, are for the player's own use (`player.py` can import them), and the framework ignores them. Any code the player uses beyond the course environment must be there, as source files; its authors are responsible for it, and the instructors may ask questions about it (see [submission.md](submission.md#what-the-player-may-import)).
+A submission is a directory `submissions/<github-handle>/` with a file `player.py` that defines a class named `Player`, derived from `sweepstone.Player`. Only `player.py` is loaded: the other files of the directory, Python modules and packages included, are for the player's own use (`player.py` can import them). The framework does not load them, but it signs them with the rest of the code, to tell whether the submissions with the same `NAME` are the same player (see [Running the Competition](#running-the-competition)). Any code the player uses beyond the course environment must be there, as source files; its authors are responsible for it, and the instructors may ask questions about it (see [submission.md](submission.md#what-the-player-may-import)).
 
 The submission is collected from GitHub: the content of the directory `sweepstone`, at the top level of the repository each student uses for the course, is copied into `submissions/<github-handle>/`. For example, for the GitHub handle `G-0x733` and the repository `ci26`, `https://github.com/G-0x733/ci26` holds in `sweepstone/` everything that goes in `submissions/G-0x733/`: `player.py`, and any other file it uses. See [submission.md](submission.md) for what to do, step by step.
 
@@ -90,12 +90,49 @@ The value of each card is in `status.deck`. Everything else in the package is th
 
 ## Running the Competition
 
-From the `project-work` directory, `uv run python tournament.py` runs the competition in four steps:
+From the `project-work` directory, `uv run python sweepstone-cup.py` runs the competition in four steps:
 
-1. `tournament.py prepare-deal` adds deals to the pool: for each deal, it creates a directory in `deals/` (creating `deals/` itself if needed) with a `sweepstone.json` that holds the options of the games and the deal. The deals are numbered `000`, `001`, …, after those already in `deals/`, which are left as they are. As all the deals of one run have the same size, the pool is made by running `prepare-deal` several times, with different options.
-2. `tournament.py qualify` plays each submission against squillero's player (i.e., *Greedor the Collector*) on the first 5 deals, prints who can run and who can't, and writes the list of the competitors in `deals/competitors.json`: the players that qualify, known by their `NAME`, with the reason why each other submission can't run. The submissions with the same `NAME` are one player, and a submission with the `NAME` of *Greedor the Collector* is excluded. If there are no deals yet, `qualify` first prepares the 5 qualifying deals, as `prepare-deal` does with the options in `sweepstone.json`. Each run of `qualify` plays all the submissions again, from scratch, and keeps none of the qualifying matches: only the previous list of competitors is kept, renamed with the date and time, as `deals/competitors-YYYYMMDD-HHMMSS.json`.
-3. `tournament.py play` plays, on each deal, all the matches between the competitors. The results of each match go in the directory of the deal, in `A - B.json`, where `A` and `B` are the `NAME`s of the two players in alphabetical order (such as `Chaos Monkey - Sequential Hammer.json`); the file holds all the games, two for each round, A moving first and B moving first. If the `NAME` of a player changed after `qualify`, `play` stops: run `qualify` again.
-4. `tournament.py rank` reads the results of the competitors and prints the ranking, following the rules of [tournament.md](tournament.md#scoring-the-project-work).
+1. `sweepstone-cup.py prepare-deal` adds deals to the pool: for each deal, it creates a directory in `deals/` (creating `deals/` itself if needed) with a `deal.json` that holds the deal and its options of the games. The deals are numbered `000`, `001`, …, after those already in `deals/`, which are left as they are. As all the deals of one run have the same size, the pool is made by running `prepare-deal` several times, with different options.
+2. `sweepstone-cup.py qualify` plays each submission against squillero's player (i.e., *Greedor the Collector*) on the first 5 deals, prints who can run and who can't, and writes `deals/submissions.json` (see below). A submission is the directory `submissions/<github-handle>`, and its player is known by its `NAME`: the submissions with the same `NAME` and the same code (see below) are one player, the player of a team. If the code of the submissions with the same `NAME` differs, each group with the same code becomes a player of its own, named after the tag of its code, such as `Chaos Monkey (conflict_0x5B7E1468)` (see [submission.md](submission.md#teams)). A submission that can't be loaded, or whose player has the `NAME` of *Greedor the Collector*, is rejected. If there are no deals yet, `qualify` first prepares the 5 qualifying deals, as `prepare-deal` does with the options in `sweepstone.json`. Each run of `qualify` plays all the submissions again, from scratch, and keeps none of the qualifying matches: only the previous `submissions.json` is kept, renamed with the date and time, as `deals/submissions-YYYYMMDD-HHMMSS.json`.
+3. `sweepstone-cup.py play` plays, on each deal, all the matches between the competitors. The results of each match go in the directory of the deal, in `A - B.json`, where `A` and `B` are the `NAME`s of the two players in alphabetical order (such as `Chaos Monkey - Sequential Hammer.json`); the file holds all the games, two for each round, A moving first and B moving first. If the code of a competitor changed after `qualify`, `play` stops: run `qualify` again.
+4. `sweepstone-cup.py rank` reads the results of the competitors and prints the ranking, following the rules of [tournament.md](tournament.md#scoring-the-project-work).
+
+The `deals/submissions.json` written by `qualify` is all that `play` and `rank` need. It holds the player to beat (`qualifier`, and its `qualifier_player`), the directory of the submissions, the qualifying deals, each player that can be loaded with its submissions (`players`), the signature of the code of each submission (`signatures`), the `NAME`s of the `competitors`, why each other player can't run (`excluded`), why each submission that is not a player isn't (`rejected`), and, for each player that played the `qualification`, its total score over the 10 games against *Greedor the Collector*, one round on each of the 5 deals, followed by Greedor's total in the same games. For example, with two students who chose the same `NAME` for different players:
+
+```json
+{
+    "qualifier": "Greedor the Collector",
+    "qualifier_player": "submissions/squillero/player.py",
+    "submissions": "submissions",
+    "deals": ["000", "001", "002", "003", "004"],
+    "players": {
+        "Chaos Monkey": ["jane-doe", "john-doe"],
+        "Greedor the Collector": ["squillero"],
+        "Sequential Hammer (conflict_0x5B7E1468)": ["joe-bloggs"],
+        "Sequential Hammer (conflict_0x7D93A5F6)": ["ann-other"]
+    },
+    "signatures": {
+        "ann-other": "5b0f…(128 hexadecimal digits)",
+        "jane-doe": "9c1e…",
+        "joe-bloggs": "07d4…",
+        "john-doe": "9c1e…",
+        "mallory": "c2a7…",
+        "squillero": "e5a0…"
+    },
+    "competitors": ["Chaos Monkey", "Sequential Hammer (conflict_0x7D93A5F6)"],
+    "excluded": {
+        "Sequential Hammer (conflict_0x5B7E1468)": "does not beat Greedor the Collector (1482 - 15852)"
+    },
+    "rejected": {"mallory": "can't be loaded: ValueError: Class Player is not initialized: call `super().__init__()` in its `__init__`"},
+    "qualification": {
+        "Chaos Monkey": [17321, 14004],
+        "Sequential Hammer (conflict_0x5B7E1468)": [1482, 15852],
+        "Sequential Hammer (conflict_0x7D93A5F6)": [16050, 14211]
+    }
+}
+```
+
+The signature of a submission is the 512-bit BLAKE2b of all its files, and the tag in the `NAME` of a player in conflict is the 32-bit BLAKE2b of the signature. The signature ignores what may differ between the submissions of a team: `AUTHOR` and `POLITO_ID` in `player.py`, and what editors may change on their own, such as blanks, tabs, indentation, line ends, and, in Python files, quotes and comments. Hidden files and `__pycache__` are left out. `play` checks the signatures, and stops if the code of a competitor changed after `qualify`.
 
 `qualify` must run before `play`, and `play` before `rank`; `prepare-deal` can run any time before `play`, as many times as needed. In `qualify` and `play`, the matches run in parallel, each on its own CPUs. `play` skips the matches whose results already exist: after an interruption, run it again to go on. All the files are JSON.
 
@@ -103,20 +140,20 @@ For example, a pool of deals of several sizes, 5 for each size, three rounds eac
 
 ```sh
 $EDITOR sweepstone.json
-uv run python tournament.py prepare-deal --num-deals 5 --num-cards 100 --discarded 10 --rounds 3 --seed 42
-uv run python tournament.py prepare-deal --num-deals 5 --num-cards 50 --discarded 24 --rounds 3 --seed 42
+uv run python sweepstone-cup.py prepare-deal --num-deals 5 --num-cards 100 --discarded 10 --rounds 3 --seed 42
+uv run python sweepstone-cup.py prepare-deal --num-deals 5 --num-cards 50 --discarded 24 --rounds 3 --seed 42
 # ...
-uv run python tournament.py prepare-deal --num-deals 5 --num-cards 10 --discarded 0 --rounds 3 --seed 42
-uv run python tournament.py qualify
-uv run python tournament.py play
-uv run python tournament.py rank
+uv run python sweepstone-cup.py prepare-deal --num-deals 5 --num-cards 10 --discarded 0 --rounds 3 --seed 42
+uv run python sweepstone-cup.py qualify
+uv run python sweepstone-cup.py play
+uv run python sweepstone-cup.py rank
 ```
 
 `uv run pytest` runs the tests of the framework, in `tests/`; more tests will be added.
 
-### The Options of `tournament.py`
+### The Options of `sweepstone-cup.py`
 
-The command line is `tournament.py [-v] [-d DIR] STEP [OPTIONS]`: the options of all the steps come before the step, the others after it. The options of the games, in `prepare-deal`, override the keys of the same name in the options file (see below). `tournament.py --help` lists the steps, and `tournament.py STEP --help` the options of a step.
+The command line is `sweepstone-cup.py [-v] [-d DIR] STEP [OPTIONS]`: the options of all the steps come before the step, the others after it. The options of the games, in `prepare-deal`, override the keys of the same name in the options file (see below). `sweepstone-cup.py --help` lists the steps, and `sweepstone-cup.py STEP --help` the options of a step.
 
 | Option | Step | Content |
 | --- | --- | --- |
@@ -144,7 +181,7 @@ The command line is `tournament.py [-v] [-d DIR] STEP [OPTIONS]`: the options of
 
 ### The Options of the Games
 
-The `sweepstone.json` of the `project-work` directory holds the global options of the games. `prepare-deal` reads them from `sweepstone.json`, in the current directory, or from the file given with `--options`; without either, it uses the defaults, the same as in the `sweepstone.json` of `project-work`. It applies the options given on its command line, and copies the result into the `sweepstone.json` of each deal it makes, `deals/D/sweepstone.json`, adding the deal itself, which takes the place of `num_cards`, `discarded`, and `seed`. Thus, a later change to the global options does not affect the deals already in the pool. An example, with a fixed deal of 10 cards, 2 of them discarded:
+The `sweepstone.json` of the `project-work` directory holds the global options of the games. `prepare-deal` reads them from `sweepstone.json`, in the current directory, or from the file given with `--options`; without either, it uses the defaults, the same as in the `sweepstone.json` of `project-work`. It applies the options given on its command line, and copies the result into the `deal.json` of each deal it makes, `deals/D/deal.json`, adding the deal itself, which takes the place of `num_cards`, `discarded`, and `seed`. Thus, a later change to the global options does not affect the deals already in the pool, and the options of a single deal can be changed by editing its `deal.json`, before `play`. An example, with a fixed deal of 10 cards, 2 of them discarded:
 
 ```json
 {

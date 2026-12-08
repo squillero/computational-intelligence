@@ -3,33 +3,50 @@
 # https://github.com/squillero/computational-intelligence
 # Free under certain conditions; see LICENSE for details.
 
-"""Tests the tournament: the command line, the steps, and the ranking."""
+"""Tests the competition: the command line, the steps, and the ranking."""
 
+import hashlib
+import importlib.util
 import json
+import re
 import shutil
+import sys
+from collections.abc import Callable
 from dataclasses import fields
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 import typer
 import typer.main
 from typer.testing import CliRunner
 
-import tournament
+from sweepstone._competition import compute_ranking, rank
+from sweepstone._deals import find_deals, prepare_deal
+from sweepstone._matches import GameResult
 from sweepstone._options import Deal, Options, Timeouts
-from tournament import (
-    GameResult,
-    Qualification,
-    compute_ranking,
-    find_deals,
-    prepare_deal,
-    qualifying_totals,
-    read_options,
-)
+from sweepstone._qualification import Qualification, qualifying_totals
+from sweepstone._signature import fingerprint, signature, tag
 
 DEAL = {"player1": [1, 4, 6, 9], "player2": [2, 3, 7, 10], "unused": [5, 8]}
 OTHER_DEAL = {"player1": [1, 3, 5], "player2": [2, 4, 6], "unused": [7, 8]}
 PROJECT = Path(__file__).parent.parent
+
+
+def load_script(path: Path) -> ModuleType:
+    """Imports the script at `path`, whose name `import` can't take."""
+    spec = importlib.util.spec_from_file_location(path.stem.replace("-", "_"), path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    # The dataclasses of the script look their module up in `sys.modules`
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+# `sweepstone-cup.py` has a hyphen in its name, so it is loaded by path
+cup = load_script(PROJECT / "sweepstone-cup.py")
+read_options = cup.read_options
 
 
 @pytest.fixture(autouse=True)
@@ -43,7 +60,7 @@ def write_json(path: str | Path, data: object) -> None:
     Path(path).write_text(json.dumps(data), encoding="utf-8")
 
 
-PREPARE_DEAL = typer.main.get_command(tournament.app).commands["prepare-deal"]
+PREPARE_DEAL = typer.main.get_command(cup.app).commands["prepare-deal"]
 
 
 def parse_prepare_deal(*argv: str) -> dict[str, object]:
@@ -58,8 +75,8 @@ def options_from(*argv: str) -> Options:
 
 
 def run(*argv: str) -> int:
-    """Runs `tournament.py` with the arguments `argv`; returns the exit code."""
-    result = CliRunner().invoke(tournament.app, list(argv))
+    """Runs `sweepstone-cup.py` with the arguments `argv`; returns the exit code."""
+    result = CliRunner().invoke(cup.app, list(argv))
     if result.exception and not isinstance(result.exception, SystemExit):
         raise result.exception
     return result.exit_code
@@ -202,7 +219,7 @@ def test_prepare_writes_a_deal_in_each_directory(tmp_path: Path) -> None:
     assert [d.name for d in directories] == ["000", "001", "002"]
     deals = list()
     for directory in directories:
-        deal_options = Options.load(directory / "sweepstone.json")
+        deal_options = Options.load(directory / "deal.json")
         # The options of the games are kept, with the deal
         assert deal_options.debug is True
         deals.append(deal_options.deal)
@@ -215,9 +232,7 @@ def test_prepare_with_a_seed_makes_the_same_pool(tmp_path: Path) -> None:
         deals_dir = tmp_path / name
         prepare_deal(Options(num_cards=10, discarded=2, seed=1), 2, deals_dir)
         prepare_deal(Options(num_cards=100, discarded=50, seed=1), 2, deals_dir)
-        pools.append(
-            [Options.load(d / "sweepstone.json") for d in find_deals(deals_dir)]
-        )
+        pools.append([Options.load(d / "deal.json") for d in find_deals(deals_dir)])
     assert pools[0] == pools[1]
     # Each deal has its own draw, also with the same seed and sizes
     assert len({options.deal for options in pools[0]}) == 4
@@ -229,10 +244,10 @@ def test_prepare_adds_deals_to_the_pool(tmp_path: Path) -> None:
     second = prepare_deal(Options(num_cards=20, discarded=4), 9, deals_dir)
     assert [d.name for d in first] == ["000", "001"]
     assert [d.name for d in second] == [f"{n:03d}" for n in range(2, 11)]
-    deals = [Options.load(d / "sweepstone.json").deal for d in find_deals(deals_dir)]
+    deals = [Options.load(d / "deal.json").deal for d in find_deals(deals_dir)]
     assert [len(deal.cards) for deal in deals] == [10] * 2 + [20] * 9
     # The deals already there are left as they are
-    assert Options.load(first[0] / "sweepstone.json").deal == deals[0]
+    assert Options.load(first[0] / "deal.json").deal == deals[0]
 
 
 def test_deals_are_in_numeric_order(tmp_path: Path) -> None:
@@ -241,7 +256,7 @@ def test_deals_are_in_numeric_order(tmp_path: Path) -> None:
     # A deal numbered past 999, and directories that are not deals
     for name in ("1000", "notes", "002"):
         (deals_dir / name).mkdir()
-    (deals_dir / "1000" / "sweepstone.json").write_text("{}")
+    (deals_dir / "1000" / "deal.json").write_text("{}")
     assert [d.name for d in prepare_deal(Options(), 1, deals_dir)] == ["1001"]
     assert [d.name for d in find_deals(deals_dir)] == ["000", "1000", "1001"]
 
@@ -342,8 +357,6 @@ def make_submissions(tmp_path: Path) -> Path:
     for handle, source in [
         ("squillero", PROJECT / "submissions/squillero/player.py"),
         ("alpha", PROJECT / "tests/players/smallest.py"),
-        # A team: the same player, with the same NAME
-        ("alpha2", PROJECT / "tests/players/smallest.py"),
         ("beta", PROJECT / "tests/players/idle.py"),
         ("delta", PROJECT / "tests/players/no_super.py"),
         # A copy of Greedor, with its NAME
@@ -351,17 +364,37 @@ def make_submissions(tmp_path: Path) -> Path:
     ]:
         (submissions / handle).mkdir(parents=True)
         shutil.copy(source, submissions / handle / "player.py")
-    # Only player.py is a submission: the other files are ignored
+    # A helper of alpha: the files other than player.py are not players
     shutil.copy(PROJECT / "tests/players/no_super.py", submissions / "alpha")
+    # A team: the same player, with the same NAME, but its own AUTHOR
+    shutil.copytree(submissions / "alpha", submissions / "alpha2")
+    team_member(submissions / "alpha2/player.py")
     (submissions / "gamma").mkdir()
     shutil.copy(PROJECT / "tests/players/smallest.py", submissions / "gamma")
     return submissions
 
 
+def team_member(path: Path) -> None:
+    """Changes what may differ in the player.py of another team member.
+
+    That is, `AUTHOR`, `POLITO_ID`, the line ends, the indentation, the
+    quotes, and the comments.
+    """
+
+    text = path.read_text()
+    assert 'AUTHOR = "Test"' in text and 'POLITO_ID = "s000000"' in text
+    text = text.replace(
+        'AUTHOR = "Test"', "AUTHOR: str = (\n        'Someone Else'\n    )"
+    )
+    text = text.replace('POLITO_ID = "s000000"', 'POLITO_ID = "s111111"  # me')
+    text = text.replace("    ", "\t").replace("\n", "  \r\n")
+    path.write_bytes(("# A comment\r\n" + text).encode())
+
+
 GREEDOR_NAME, SMALLEST, IDLE = "Greedor the Collector", "Smallest", "Idle Forever"
 
 
-def test_whole_tournament(tmp_path: Path) -> None:
+def test_whole_competition(tmp_path: Path) -> None:
     submissions = make_submissions(tmp_path)
     deals = tmp_path / "deals"
     assert (
@@ -381,40 +414,48 @@ def test_whole_tournament(tmp_path: Path) -> None:
     assert qualification.deals == ["000", "001"]
     # The players are known by their NAMEs; alpha and alpha2 are a team
     assert qualification.players == {
-        "alpha": SMALLEST,
-        "alpha2": SMALLEST,
-        "beta": IDLE,
-        "epsilon": GREEDOR_NAME,
-        "squillero": GREEDOR_NAME,
+        GREEDOR_NAME: ["squillero"],
+        IDLE: ["beta"],
+        SMALLEST: ["alpha", "alpha2"],
     }
     # Neither Smallest nor the idle player beats Greedor; delta can't be
     # loaded; epsilon has the NAME of Greedor
-    assert qualification.competitors == {}
-    assert set(qualification.excluded) == {
+    assert qualification.competitors == []
+    # The players excluded, by NAME; the submissions rejected, by handle
+    assert set(qualification.excluded) == {SMALLEST, IDLE}
+    assert "does not beat" in qualification.excluded[SMALLEST]
+    assert set(qualification.rejected) == {"delta", "epsilon"}
+    assert "not initialized" in qualification.rejected["delta"]
+    assert "NAME is the one of the player to beat" in qualification.rejected["epsilon"]
+    assert set(qualification.qualification) == {SMALLEST, IDLE}
+    # The code of every submission is signed, even if it can't be loaded
+    signatures = qualification.signatures
+    assert set(signatures) == {
         "alpha",
         "alpha2",
         "beta",
         "delta",
         "epsilon",
+        "squillero",
     }
-    assert "not initialized" in qualification.excluded["delta"]
-    assert "NAME is the one of the player to beat" in qualification.excluded["epsilon"]
-    assert set(qualification.scores) == {SMALLEST, IDLE}
+    assert signatures["alpha"] == signatures["alpha2"] != signatures["beta"]
+    assert signatures["epsilon"] == signatures["squillero"]
     # The qualification keeps no result in the deals
-    assert sorted(p.name for p in (deals / "000").iterdir()) == ["sweepstone.json"]
+    assert sorted(p.name for p in (deals / "000").iterdir()) == ["deal.json"]
 
     # With --all, all the loadable players run, Greedor included
     assert run("qualify", "--all") == 0
     qualification = Qualification.load(deals)
-    assert set(qualification.competitors) == {SMALLEST, IDLE, GREEDOR_NAME}
-    assert set(qualification.excluded) == {"delta", "epsilon"}
+    assert qualification.competitors == [GREEDOR_NAME, IDLE, SMALLEST]
+    assert qualification.excluded == {}
+    assert set(qualification.rejected) == {"delta", "epsilon"}
     assert qualification.submissions_of(SMALLEST) == ["alpha", "alpha2"]
     # The previous list of competitors is kept, renamed with the date and time
-    [old_list] = deals.glob("competitors-*.json")
-    assert json.loads(old_list.read_text())["competitors"] == {}
+    [old_list] = deals.glob("submissions-*.json")
+    assert json.loads(old_list.read_text())["competitors"] == []
     # A third run keeps the second list, even within the same second
     assert run("qualify", "--all") == 0
-    assert len(list(deals.glob("competitors-*.json"))) == 2
+    assert len(list(deals.glob("submissions-*.json"))) == 2
 
     assert run("play", "-j", "2") == 0
     for pair in (f"{IDLE} - {SMALLEST}", f"{GREEDOR_NAME} - {SMALLEST}"):
@@ -429,16 +470,138 @@ def test_whole_tournament(tmp_path: Path) -> None:
     assert run("play") == 0
     assert match_file.stat().st_mtime_ns == before
 
-    ranking = tournament.rank(deals)
+    ranking = rank(deals)
     # The idle player forfeits on both deals
     assert ranking.removed == {IDLE}
     assert set(ranking.points) == {SMALLEST, GREEDOR_NAME}
 
-    # A player whose NAME changed since the qualification can't play
+    # A player whose code changed since the qualification can't play
     player = submissions / "alpha/player.py"
     player.write_text(player.read_text().replace('"Smallest"', '"Smallest v2"'))
     assert run("prepare-deal", "-n", "1", "--seed", "1", "--num-cards", "16") == 0
     assert run("play") == 1
+
+
+def test_same_name_with_different_code_is_renamed(tmp_path: Path) -> None:
+    submissions = tmp_path / "submissions"
+    for handle in ("squillero", "alpha", "alpha2", "alpha3"):
+        (submissions / handle).mkdir(parents=True)
+    shutil.copy(PROJECT / "submissions/squillero/player.py", submissions / "squillero")
+    for handle in ("alpha", "alpha2", "alpha3"):
+        shutil.copy(
+            PROJECT / "tests/players/smallest.py", submissions / handle / "player.py"
+        )
+    team_member(submissions / "alpha2/player.py")
+    # alpha3 has a helper more: same NAME, different code
+    (submissions / "alpha3/helper.py").write_text("X = 1\n")
+    deals = tmp_path / "deals"
+    assert run("prepare-deal", "-n", "1", "--seed", "1", "--num-cards", "16") == 0
+    assert run("qualify", "--all") == 0
+
+    qualification = Qualification.load(deals)
+    team = tag(qualification.signatures["alpha"])
+    other = tag(qualification.signatures["alpha3"])
+    assert re.fullmatch(r"0x[0-9A-F]{8}", team) and team != other
+    team, other = f"{SMALLEST} (conflict_{team})", f"{SMALLEST} (conflict_{other})"
+    # The players are the only record of the conflict
+    assert qualification.players == {
+        GREEDOR_NAME: ["squillero"],
+        team: ["alpha", "alpha2"],
+        other: ["alpha3"],
+    }
+    assert qualification.competitors == sorted(qualification.players)
+    assert sorted(p.name for p in deals.iterdir()) == ["000", "submissions.json"]
+    # The renamed players play, and are ranked, under their new NAMEs
+    assert run("play") == 0
+    assert (deals / f"000/{min(team, other)} - {max(team, other)}.json").exists()
+    assert set(rank(deals).points) == {GREEDOR_NAME, team, other}
+
+
+def test_signature_and_tag(tmp_path: Path) -> None:
+    shutil.copy(PROJECT / "tests/players/smallest.py", tmp_path / "player.py")
+    code = signature(fingerprint(tmp_path))
+    # 512 bits, and the 32-bit BLAKE2b of them
+    assert len(bytes.fromhex(code)) == 64
+    digest = hashlib.blake2b(bytes.fromhex(code), digest_size=4).hexdigest()
+    assert tag(code) == f"0x{digest.upper()}"
+
+
+def test_fingerprint_ignores_what_editors_change(tmp_path: Path) -> None:
+    for name in ("a", "b"):
+        (tmp_path / name / "data").mkdir(parents=True)
+        shutil.copy(
+            PROJECT / "tests/players/smallest.py", tmp_path / name / "player.py"
+        )
+        (tmp_path / name / "data/table.json").write_text('{"a": [1, 2]}\n')
+        (tmp_path / name / "weights.bin").write_bytes(bytes(range(256)))
+    team_member(tmp_path / "b/player.py")
+    (tmp_path / "b/data/table.json").write_text('{\r\n\t"a": [1,2]\r\n}')
+    # Not part of the code
+    (tmp_path / "b/__pycache__").mkdir()
+    (tmp_path / "b/__pycache__/player.cpython-314.pyc").write_bytes(b"x")
+    (tmp_path / "b/.DS_Store").write_bytes(b"x")
+    assert fingerprint(tmp_path / "a") == fingerprint(tmp_path / "b")
+    assert set(fingerprint(tmp_path / "a")) == {
+        "data/table.json",
+        "player.py",
+        "weights.bin",
+    }
+
+
+@pytest.mark.parametrize(
+    ("change", "files"),
+    [
+        # The code, even a single number
+        (lambda d: replace_in(d / "player.py", "min(", "max("), {"player.py"}),
+        # The NAME
+        (lambda d: replace_in(d / "player.py", "Smallest", "Largest"), {"player.py"}),
+        # A helper, or a file more or less
+        (lambda d: (d / "helper.py").write_text("X = 1\n"), {"helper.py"}),
+        (lambda d: (d / "weights.bin").write_bytes(b"\xff\xfe"), {"weights.bin"}),
+        # AUTHOR counts in the files other than player.py
+        (lambda d: replace_in(d / "helper.py", "1", "2"), {"helper.py"}),
+    ],
+)
+def test_fingerprint_sees_the_code(
+    tmp_path: Path, change: Callable[[Path], object], files: set[str]
+) -> None:
+    for name in ("a", "b"):
+        (tmp_path / name).mkdir()
+        shutil.copy(
+            PROJECT / "tests/players/smallest.py", tmp_path / name / "player.py"
+        )
+        (tmp_path / name / "helper.py").write_text("AUTHOR = 1\n")
+    change(tmp_path / "b")
+    a, b = fingerprint(tmp_path / "a"), fingerprint(tmp_path / "b")
+    assert {f for f in a.keys() | b.keys() if a.get(f) != b.get(f)} == files
+
+
+def replace_in(path: Path, old: str, new: str) -> None:
+    text = path.read_text()
+    assert old in text
+    path.write_text(text.replace(old, new))
+
+
+def test_qualify_checks_its_input_before_preparing_deals(tmp_path: Path) -> None:
+    # Without the player to beat
+    assert run("qualify") == 1
+    # Without the directory of the submissions
+    (tmp_path / "submissions/squillero").mkdir(parents=True)
+    shutil.copy(
+        PROJECT / "submissions/squillero/player.py", tmp_path / "submissions/squillero"
+    )
+    assert run("qualify", "nowhere") == 1
+    # Neither run left deals behind
+    assert not (tmp_path / "deals").exists()
+
+
+@pytest.mark.parametrize("step", ["play", "rank"])
+def test_invalid_competitors_file_is_reported(tmp_path: Path, step: str) -> None:
+    assert run("prepare-deal", "-n", "1", "--seed", "1") == 0
+    write_json(tmp_path / "deals/submissions.json", {"qualifier": "x"})
+    with pytest.raises(ValueError, match="missing competitors.*run qualify again"):
+        Qualification.load(tmp_path / "deals")
+    assert run(step) == 1
 
 
 def test_qualify_prepares_the_qualifying_deals(tmp_path: Path) -> None:
@@ -451,5 +614,5 @@ def test_qualify_prepares_the_qualifying_deals(tmp_path: Path) -> None:
     deal_dirs = find_deals(tmp_path / "deals")
     assert [d.name for d in deal_dirs] == ["000", "001", "002", "003", "004"]
     # The deals follow sweepstone.json
-    assert len(Options.load(deal_dirs[0] / "sweepstone.json").deal.cards) == 10
+    assert len(Options.load(deal_dirs[0] / "deal.json").deal.cards) == 10
     assert Qualification.load(tmp_path / "deals").deals == [d.name for d in deal_dirs]

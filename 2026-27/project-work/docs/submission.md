@@ -7,7 +7,7 @@ What to do, step by step, to take part in the competition: set up the two reposi
 
 ## Where the Submission Lives
 
-Your submission is the directory `sweepstone`, at the top level of the GitHub repository you use for the course. At the deadline, the content of that directory is fetched and copied into `submissions/<github-handle>/` of the course repository, `computational-intelligence`, where `tournament.py` runs it.
+Your submission is the directory `sweepstone`, at the top level of the GitHub repository you use for the course. At the deadline, the content of that directory is fetched and copied into `submissions/<github-handle>/` of the course repository, `computational-intelligence`, where `sweepstone-cup.py` runs it.
 
 For example, Ms. Ada Lovelace, whose GitHub handle is `G-0x733`, uses the repository `ci26` for the course:
 
@@ -54,7 +54,7 @@ The result:
                 └── squillero/               (Greedor the Collector)
 ```
 
-Through the link, `tournament.py` sees your files as `submissions/G-0x733/`, while they stay in your repository, where you commit and push them. The link is not part of the course repository: never commit it there, and add the line `/2026-27/project-work/submissions/G-0x733` (with your handle) to `computational-intelligence/.git/info/exclude` to keep `git status` clean. `git pull` in the course repository updates the framework and leaves the link alone.
+Through the link, `sweepstone-cup.py` sees your files as `submissions/G-0x733/`, while they stay in your repository, where you commit and push them. The link is not part of the course repository: never commit it there, and add the line `/2026-27/project-work/submissions/G-0x733` (with your handle) to `computational-intelligence/.git/info/exclude` to keep `git status` clean. `git pull` in the course repository updates the framework and leaves the link alone.
 
 On Windows, create the link in a Command Prompt, as an administrator or with the Developer Mode on, with `mklink /D submissions\G-0x733 C:\Users\ada\repodir\ci26\sweepstone`.
 
@@ -101,12 +101,12 @@ Nothing else can be installed for the competition: any other code the player use
 ## 3. Check the Player
 
 ```sh
-uv run python tournament.py qualify
+uv run python sweepstone-cup.py qualify
 ```
 
 `qualify` plays each submission in `submissions/` against *Greedor the Collector*, on the 5 qualifying deals, and prints who qualifies, with the scores. A player that does not beat *Greedor the Collector* is excluded from the competition (see [tournament.md](tournament.md#scoring-the-project-work)).
 
-`qualify` plays all the submissions again at each run, so run it again after each change to the player.
+`qualify` plays all the submissions again at each run, so run it again after each change to the player. If it shows your player as, say, `Chaos Monkey (conflict_0x5B7E1468)`, another submission in `submissions/` has the same `NAME` but different code: see [Teams](#teams).
 
 > [!IMPORTANT]
 > The results of the matches are stored by the `NAME` of the players. Each new version of your player must have a new `NAME`, for example appending `v2`: otherwise, the results of an old version may be used instead.
@@ -128,12 +128,12 @@ Whatever `sweepstone/` holds on GitHub at the deadline is your submission.
 
 ## Teams
 
-Students who work in a team submit the same player, each in the `sweepstone` directory of their own repository. All the members must use **exactly the same `NAME`**, but each one their own `AUTHOR` and `POLITO_ID`: the submissions with the same `NAME` are one player in the competition. For the same reason, do not keep the `NAME` of *Greedor the Collector*, or of any other player, if you copy it.
+Students who work in a team submit the same player, each in the `sweepstone` directory of their own repository. All the members must use **exactly the same `NAME`**, but each one their own `AUTHOR` and `POLITO_ID`: the submissions with the same `NAME` are one player in the competition. Apart from `AUTHOR` and `POLITO_ID`, the code must be the same: `qualify` compares all the files of the submissions with the same `NAME`, ignoring what editors may change on their own, such as blanks, tabs, indentation, line ends, and, in Python files, quotes and comments. If they differ, even by a line of code or a file that only one member has, they are not one player: each version plays on its own, and its `NAME` gets a tag computed from its code, such as `Chaos Monkey (conflict_0x5B7E1468)`. The same happens to two teams that choose the same `NAME`: choose one that no other team is likely to use, and do not keep the `NAME` of *Greedor the Collector*, or of any other player, if you copy it.
 
 ## Checklist
 
 - [ ] Your course repository has a directory `sweepstone` at its top level, which the instructors will copy as `submissions/<github-handle>` to run the competition.
 - [ ] `sweepstone/player.py` defines a class `Player`, derived from `sweepstone.Player`, that calls `super().__init__()`.
-- [ ] `NAME`, `AUTHOR`, and `POLITO_ID` are set; in a team, `NAME` is the same for all the members.
+- [ ] `NAME`, `AUTHOR`, and `POLITO_ID` are set; in a team, `NAME` and the code are the same for all the members.
 - [ ] Apart from the standard library and the packages listed above, everything the player imports or reads is in `sweepstone/`, and pushed with it.
-- [ ] The player beats *Greedor the Collector*: to check, use `uv run python tournament.py qualify` (see [step 3](#3-check-the-player)).
+- [ ] The player beats *Greedor the Collector*: to check, use `uv run python sweepstone-cup.py qualify` (see [step 3](#3-check-the-player)).

@@ -12,7 +12,7 @@ from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
-__all__ = ["Deal", "Options", "Timeouts", "to_json"]
+__all__ = ["Deal", "Options", "Timeouts", "read_json", "to_json"]
 
 _PILES = ("player1", "player2", "unused")
 
@@ -91,7 +91,7 @@ class Deal:
     @classmethod
     def load(cls, path: Path | str) -> Deal:
         """Reads a deal from a JSON file, as `from_dict` describes."""
-        return cls.from_dict(_read_json(Path(path)), source=str(path))
+        return cls.from_dict(read_json(Path(path)), source=str(path))
 
 
 @dataclass(frozen=True)
@@ -231,7 +231,7 @@ class Options:
     @classmethod
     def load(cls, path: Path | str) -> Options:
         """Reads the options from a JSON file, as `from_dict` describes."""
-        return cls.from_dict(_read_json(Path(path)), source=str(path))
+        return cls.from_dict(read_json(Path(path)), source=str(path))
 
     def to_dict(self) -> dict[str, Any]:
         """Returns the options as a JSON object, which `from_dict` reads back.
@@ -287,10 +287,27 @@ def _is_positive_number(value: Any) -> bool:
     return _is_number(value) and value > 0
 
 
-def _read_json(path: Path) -> Any:
-    """Reads a JSON file."""
-    with open(path, encoding="utf-8") as file:
-        return json.load(file)
+def read_json(path: Path) -> Any:
+    """Reads a JSON file.
+
+    Raises
+    ------
+    FileNotFoundError
+        If there is no file at `path`.
+    ValueError
+        If the file is not valid JSON; the message names the file.
+    """
+
+    if not path.is_file():
+        raise FileNotFoundError(f"No file {path}: check its name")
+    try:
+        with open(path, encoding="utf-8") as file:
+            return json.load(file)
+    except json.JSONDecodeError as problem:
+        raise ValueError(
+            f"Invalid JSON in {path} ({problem.msg}, line {problem.lineno} column "
+            f"{problem.colno}): fix the file"
+        ) from problem
 
 
 def _check_object(
