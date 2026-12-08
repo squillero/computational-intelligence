@@ -1,0 +1,169 @@
+# Sweepstone: the Package
+
+## The `Player` Class
+
+A submission is a directory `submissions/<github-handle>/` with a file `player.py` that defines a class named `Player`, derived from `sweepstone.Player`. Only `player.py` is loaded: the other files of the directory, Python modules and packages included, are for the player's own use (`player.py` can import them), and the framework ignores them. Any code the player uses beyond the course environment must be there, as source files; its authors are responsible for it, and the instructors may ask questions about it (see [submission.md](submission.md#what-the-player-may-import)).
+
+The submission is collected from GitHub: the content of the directory `sweepstone`, at the top level of the repository each student communicated for the course, is copied into `submissions/<github-handle>/`. For example, for the GitHub handle `G-0x733` and the repository `ci26`, `https://github.com/G-0x733/ci26` holds in `sweepstone/` everything that goes in `submissions/G-0x733/`: `player.py`, and any other file it uses. See [submission.md](submission.md) for what to do, step by step.
+
+The base class, in short:
+
+```python
+type Move = int  # the card played
+
+
+class Player(ABC):
+    NAME: str = "Unknown Soldier"
+    AUTHOR: str = ""
+    POLITO_ID: str = ""
+
+    def __init__(self) -> None: ...  # must be called by the subclass
+
+    @abstractmethod
+    def game_start(self, status: Status) -> None: ...
+
+    @abstractmethod
+    def play(self, status: Status) -> Move: ...
+
+    @abstractmethod
+    def game_end(self, status: Status) -> None: ...
+```
+
+Class attributes:
+
+- `NAME`: the name of the player. It identifies the player in the competition, and names the files of its results, so it must be a valid file name: up to 64 letters, digits, spaces, and `. _ + - ( )`, starting with a letter or a digit, and not ending with a space or a dot; `sweepstone.Player.__init__` rejects any other. Submissions with the same `NAME`, those of a team, are one player.
+- `AUTHOR`: the student's full name; it must not be empty.
+- `POLITO_ID`: the student's ID number at Politecnico di Torino, an `s` or a `d` followed by digits, such as `s123456`; a player without a valid one is rejected.
+
+Methods:
+
+- `__init__(self)`: called when the submission is loaded, at the start of each match against an opponent; the same object then plays all the games of the match. It must call `super().__init__()`, or the submission is rejected.
+- `game_start(self, status)`: called at the start of each game, before the first move. Use it to reset any per-game state.
+- `play(self, status) -> int`: called on each of the player's turns; it must return one of the cards in `status.hand`, within the time limit.
+- `game_end(self, status)`: called when the game is over, with the final state, for example to learn from the outcome.
+
+`game_start`, `play` and `game_end` are abstract and must all be defined, even if they do nothing. They all receive a `sweepstone.Status`, a copy of the game seen from the player's side; changing it has no effect on the game.
+
+A match is the $2R$ games of a deal against one opponent, $R$ being the rounds. In each match, each player runs in its own process, so whatever a method stores in `self` is still there in later turns and in the later games of the match; the next match starts a new process with a new `Player` object. Nothing is kept from one deal to the next. The time of each call is measured inside the player's process: a call that raises an exception, or takes longer than its time limit, loses the game but keeps the state. If the process does not answer at all, or crashes, it is killed and the game is lost (see the forfeits in [tournament.md](tournament.md)); the next game of the match, if any, is played by a new process with a new `Player` object, and all the state stored so far is lost.
+
+## The `Status` Class
+
+`sweepstone.Status`, in short:
+
+```python
+@dataclass
+class Status:
+    table: set[int]
+    hand: set[int]
+    history: list[int]
+    captured: set[int]
+    deck: dict[int, int]
+    # Debug only: all `None` in the competition
+    discarded: set[int] | None
+    opponent_hand: set[int] | None
+    opponent_captured: set[int] | None
+```
+
+| Field | Content |
+| --- | --- |
+| `table` | The cards on the table. |
+| `hand` | The cards in the player's hand. |
+| `history` | All the cards played so far, by both players, in order. |
+| `captured` | The cards the player has captured. |
+| `deck` | The value of each card in the deck, from $1$ to $C$. |
+| `discarded` | The discarded cards; `None` in the competition, filled only when `debug` is set in the options (see [Running the Competition](#running-the-competition)). |
+| `opponent_hand` | The cards in the opponent's hand; `None` in the competition, filled only when `debug` is set in the options (see [Running the Competition](#running-the-competition)). |
+| `opponent_captured` | The cards the opponent has captured; `None` in the competition, filled only when `debug` is set in the options (see [Running the Competition](#running-the-competition)). |
+
+## What a Submission May Use
+
+A submission may use only these names of the `sweepstone` package:
+
+| Name | Content |
+| --- | --- |
+| `sweepstone.Player` | The base class of the players (see above). |
+| `sweepstone.Status` | The game seen from the player's side (see above). |
+| `sweepstone.Move` | The type of a move, the card played: an `int`. |
+| `sweepstone.determine_capture(table, card)` | The cards that `card` would capture if played on `table`, itself included, following the [rules](rules.md); an empty set if it captures nothing. |
+
+The value of each card is in `status.deck`. Everything else in the package is the framework that runs the competition, in modules whose names start with `_` (such as `sweepstone._game_manager`): a submission must not import or use it.
+
+## Running the Competition
+
+From the `project-work` directory, `uv run python tournament.py` runs the competition in four steps:
+
+1. `tournament.py prepare-deal` adds deals to the pool: for each deal, it creates a directory in `deals/` (creating `deals/` itself if needed) with a `sweepstone.json` that holds the options of the games and the deal. The deals are numbered `000`, `001`, …, after those already in `deals/`, which are left as they are. As all the deals of one run have the same size, the pool is made by running `prepare-deal` several times, with different options.
+2. `tournament.py qualify` plays each submission against squillero's player (i.e., *Greedor the Collector*) on the first 5 deals, prints who can run and who can't, and writes the list of the competitors in `deals/competitors.json`: the players that qualify, known by their `NAME`, with the reason why each other submission can't run. The submissions with the same `NAME` are one player, and a submission with the `NAME` of *Greedor the Collector* is excluded. If there are no deals yet, `qualify` first prepares the 5 qualifying deals, as `prepare-deal` does with the options in `sweepstone.json`. Each run of `qualify` plays all the submissions again, from scratch, and keeps none of the qualifying matches: only the previous list of competitors is kept, renamed with the date and time, as `deals/competitors-YYYYMMDD-HHMMSS.json`.
+3. `tournament.py play` plays, on each deal, all the matches between the competitors. The results of each match go in the directory of the deal, in `A - B.json`, where `A` and `B` are the `NAME`s of the two players in alphabetical order (such as `Chaos Monkey - Sequential Hammer.json`); the file holds all the games, two for each round, A moving first and B moving first. If the `NAME` of a player changed after `qualify`, `play` stops: run `qualify` again.
+4. `tournament.py rank` reads the results of the competitors and prints the ranking, following the rules of [tournament.md](tournament.md#scoring-the-project-work).
+
+`qualify` must run before `play`, and `play` before `rank`; `prepare-deal` can run any time before `play`, as many times as needed. In `qualify` and `play`, the matches run in parallel, each on its own CPUs. `play` skips the matches whose results already exist: after an interruption, run it again to go on. All the files are JSON.
+
+For example, the 5 qualifying deals, made by `qualify` with the options in `sweepstone.json`, and then 15 more deals of three sizes, three rounds each:
+
+```sh
+uv run python tournament.py qualify
+uv run python tournament.py prepare-deal --num-deals 5 --num-cards 100 --discarded 10 --rounds 3 --seed 42
+uv run python tournament.py prepare-deal --num-deals 5 --num-cards 50 --discarded 24 --rounds 3 --seed 42
+uv run python tournament.py prepare-deal --num-deals 5 --num-cards 10 --discarded 0 --rounds 3 --seed 42
+uv run python tournament.py play
+uv run python tournament.py rank
+```
+
+`uv run pytest` runs the tests of the framework, in `tests/`; more tests will be added.
+
+### The Options of `tournament.py`
+
+The command line is `tournament.py [-v] [-d DIR] STEP [OPTIONS]`: the options of all the steps come before the step, the others after it. The options of the games, in `prepare-deal`, override the keys of the same name in the options file (see below). `tournament.py --help` lists the steps, and `tournament.py STEP --help` the options of a step.
+
+| Option | Step | Content |
+| --- | --- | --- |
+| `-v`, `--verbose` | all | Logs every game. |
+| `-d DIR`, `--deals DIR` | all | The directory of the deals (default: `deals`). |
+| `-n N`, `--num-deals N` | `prepare-deal` | The number of deals to add to the pool (default: 5, the deals of the qualification). |
+| `-o FILE`, `--options FILE` | `prepare-deal` | The JSON file with the options of the games (default: `sweepstone.json`). |
+| `--num-cards N` | `prepare-deal` | Sets `num_cards`. |
+| `--discarded N` | `prepare-deal` | Sets `discarded`. |
+| `--deal FILE` | `prepare-deal` | Sets `deal`, read from a JSON file that holds only the deal, such as `{"player1": [1, 4, 6, 9], "player2": [2, 3, 7, 10], "unused": [5, 8]}`. |
+| `--deal -` | `prepare-deal` | Drops `deal`: random deals. |
+| `--seed N` | `prepare-deal` | Sets `seed`; `none` for no seed. |
+| `-r R`, `--rounds R` | `prepare-deal` | Sets `rounds`. |
+| `--timeout-load SECONDS` | `prepare-deal` | Sets `load` in `timeouts`. |
+| `--timeout-game-start SECONDS` | `prepare-deal` | Sets `game_start` in `timeouts`. |
+| `--timeout-play SECONDS` | `prepare-deal` | Sets `play` in `timeouts`. |
+| `--timeout-game-end SECONDS` | `prepare-deal` | Sets `game_end` in `timeouts`. |
+| `--memory-limit GIB` | `prepare-deal` | Sets `memory_limit`; `none` for no limit. |
+| `--cpus N` | `prepare-deal` | Sets `cpus`; `none` for no limit. |
+| `--debug`, `--no-debug` | `prepare-deal` | Sets `debug`. |
+| `SUBMISSIONS` | `qualify` | The directory of the submissions (default: `submissions`). |
+| `-g FILE`, `--qualifier FILE` | `qualify` | The player to beat (default: `submissions/squillero/player.py`, *Greedor the Collector*). |
+| `-a`, `--all` | `qualify` | Lets all the submissions that can be loaded run, whatever their score, the player to beat included. |
+| `-j N`, `--jobs N` | `qualify`, `play` | The number of matches run in parallel (default: as many as the CPUs allow). |
+
+### The Options of the Games
+
+`prepare-deal` reads the options of the games from `sweepstone.json`, in the current directory, or from the file given with `--options`. Without either, the defaults are used, the same as in the `sweepstone.json` of the `project-work` directory. An example, with a fixed deal of 10 cards, 2 of them discarded:
+
+```json
+{
+    "deal": {"player1": [1, 4, 6, 9], "player2": [2, 3, 7, 10], "unused": [5, 8]},
+    "timeouts": {"load": 30, "game_start": 10, "play": 2, "game_end": 10},
+    "memory_limit": 8,
+    "cpus": 1,
+    "debug": false
+}
+```
+
+All the keys are optional:
+
+- `num_cards`: $C$, the number of cards in the deck (default: 100).
+- `discarded`: the number of cards that are not dealt, $C - 2 c_p$ (default: 10). The others are dealt to the two players, so they must be an even number, at least 2.
+- `deal`: a fixed deal, used for all the games: the hand of the player that moves first (`player1`), the hand of the other player (`player2`), and the cards that are not dealt (`unused`). It must hold each card from $1$ to $C$ exactly once; as it sets the size of the deck, it can't be given with `num_cards` or `discarded`. Without `deal`, the default, the deals of the pool are random.
+- `seed`: the seed of the random deals; each deal is drawn from the seed and its number, so that the same runs of `prepare-deal` make the same pool. Without it, a warning says that the pool changes at each run.
+- `rounds`: the rounds each pair of players plays on each deal; in each round, each player moves first once (default: 1). The qualification always plays one round.
+- `timeouts`: the time limits, in seconds (default: as in the example).
+- `memory_limit`: the memory of each player, in GiB, or `null` for no limit (default: 8).
+- `cpus`: the number of CPUs of each player, or `null` for no limit (default: 1).
+- `debug`: with `true`, the players see the hidden cards in `discarded`, `opponent_hand`, and `opponent_captured` of their `Status` (default: `false`).
+
+The memory and CPU limits are enforced only on Linux.

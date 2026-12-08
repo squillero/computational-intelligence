@@ -1,0 +1,74 @@
+# Sweepstone: the Competition
+
+## The Rules
+
+The competition uses a pool of $N$ deals, the same for all the $n_p$ players submitted by the students. Each pair of players plays every deal for $R$ rounds, and in each round each player moves first once. That makes $2RN$ games for each pair, $2RN \binom{n_p}{2} = RN \, n_p (n_p - 1)$ games in total, and $2RN (n_p - 1)$ for each player.
+
+- The rules of each game are those of [rules.md](rules.md).
+- In the competition's deals, the number of cards in the deck, $C$, varies from 10 to 100, and the number of discarded cards from 0 to 50% of the deck. Deals similar, but not exactly equal, to these will be specified soon.
+- Each move has a time limit of 2 seconds on the competition machine (see below); `game_start` and `game_end` have 10 seconds each; loading the submission, `__init__` included, has 30 seconds. All limits are wall-clock time.
+- Matches are run in parallel, so no persistence is possible: a player can't carry anything from one match to another, for example through a file.
+- A player **forfeits** a game in case of:
+  - *timeout*: it exceeds a time limit, or stops responding;
+  - *illegal move*: it plays a card that is not in its hand;
+  - *crash*: it raises an exception, or its process dies.
+
+### The Machine
+
+The competition runs on a Dell PowerEdge T640 server:
+
+- CPU: Intel Xeon Gold 6140, 36 logical CPUs, 2.3 GHz (up to 3.7 GHz in turbo mode);
+- RAM: 125 GiB;
+- GPU: none usable for computation (no CUDA).
+
+Times are measured on this machine, which may be slower than a recent laptop on a single core: **leave some margin**.
+
+The players run on the free-threaded build of Python 3.14 (`3.14t`, without the global interpreter lock, or GIL), in the environment of the course (`pyproject.toml` in the parent directory of `project-work`). Test your submission there: a package with C extensions that has no free-threaded build can't be installed, or may turn the GIL back on.
+
+Each player's process runs on one CPU, not shared with the opponent or with the other matches: the framework sets the CPU affinity of the process when it starts. Any threads or child processes the player starts run on that same CPU, so they bring no speed-up; libraries such as NumPy are set to use a single thread. Changing the CPU affinity of the process is not allowed.
+
+Each player's process may allocate up to 8 GiB of memory. Beyond that, allocations fail, and the player gets a `MemoryError`, which loses the game like any other exception. The limit counts the memory the process reserves, which can be more than it uses: for example, each thread reserves memory for its stack.
+
+## Scoring the Project Work
+
+The ranking is by score, and all the players are scored on exactly the same deals:
+
+- If a player forfeits a game, the deal of that game is removed from the pool: nobody scores the games played on it.
+- If a player forfeits twice, the player is removed from the competition. The deals that were removed because of its forfeits are valid again, unless another player forfeited on them too.
+- The score of a player is the sum of its scores over the games played on the deals left in the pool, against the players left in the competition.
+
+For example, take a pool of 10 deals. *R2/D2* forfeits a game on deal 3, so deal 3 is removed. *HAL-9000* forfeits on deals 5 and 7, so *HAL-9000* is removed, and deals 5 and 7 are valid again. The ranking sums, for each remaining player, the games on deals 1, 2, and 4 to 10 against the other remaining players.
+
+> [!NOTE] Sweepstone is not a zero-sum game: what a player scores is not what the opponent loses, and the cards left on the table at the end of a game count for nobody. The ranking counts **points**, not wins.
+
+## Scoring the Exam
+
+The project work is worth up to 12 points:
+
+- up to 6 points for the position of the player in the ranking, relative to the other players;
+- up to 6 points for the ideas behind the player, as described in the individual report.
+
+A player that does not beat *Greedor the Collector* (see [greedor.md](greedor.md)) over 10 games, one round on each of the first 5 deals of the pool, is **excluded**, as if it had never been submitted. *Greedor the Collector* itself is not ranked.
+
+`uv run python tournament.py qualify` plays each submission in `submissions/` against *Greedor the Collector*, as in the qualification, and lists those that qualify (see [package.md](package.md#running-the-competition)).
+
+## Running the Competition
+
+> [!NOTE] See [package.md](package.md#running-the-competition) for how to run the competition: what each step does, its options, and where the results go.
+
+In short: edit `sweepstone.json`, in `project-work`, with the options of the games (the rounds, the time and memory limits, and so on); then run `prepare-deal` once for each size of the deals, giving on the command line only the number of cards and of discarded cards, while all the other options come from `sweepstone.json`. Each deal keeps a copy of the options it was made with, so a later change to the file does not affect the deals already in the pool. Then `qualify` plays the qualification against *Greedor the Collector* on the first 5 deals, `play` plays all the matches, and `rank` prints the ranking:
+
+```sh
+$EDITOR sweepstone.json
+uv run python tournament.py prepare-deal --num-cards C1 --discarded D1
+uv run python tournament.py prepare-deal --num-cards C2 --discarded D2
+# ...
+uv run python tournament.py prepare-deal --num-cards Cn --discarded Dn
+uv run python tournament.py qualify
+uv run python tournament.py play
+uv run python tournament.py rank
+```
+
+> [!NOTE] The steps can be run again at any time. A new `qualify` plays all the submissions again, from scratch, and writes a new list of competitors, keeping the previous list renamed with the date and time; a new `play` then plays only the matches not played yet, that is, those of the new competitors, and the matches on any deal added in the meantime.
+
+> [!IMPORTANT] The results of the matches are stored by the `NAME` of the players, in `deals/D/A - B.json`, and never updated. A new version of a submission must change the `NAME` of its player, for example appending `v2`: otherwise, `play` reuses the results of the old version.
