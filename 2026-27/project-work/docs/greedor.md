@@ -20,6 +20,8 @@ class Player(sweepstone.Player):
         ic()
 
     def play(self, status: sweepstone.Status) -> int:
+        """Plays the smallest card that yields the highest-value capture."""
+
         points = {
             card: (
                 sum(
