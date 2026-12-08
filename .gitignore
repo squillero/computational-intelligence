@@ -177,3 +177,13 @@ lost+found
 # Claude Code
 **/.claude/settings.local.json
 CLAUDE.md
+
+# PowerPoint presentations and templates
+*.ppt
+*.pptx
+*.pptm
+*.pps
+*.ppsx
+*.pot
+*.potx
+*.potm
