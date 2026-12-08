@@ -4,7 +4,7 @@
 
 A submission is a directory `submissions/<github-handle>/` with a file `player.py` that defines a class named `Player`, derived from `sweepstone.Player`. Only `player.py` is loaded: the other files of the directory, Python modules and packages included, are for the player's own use (`player.py` can import them), and the framework ignores them. Any code the player uses beyond the course environment must be there, as source files; its authors are responsible for it, and the instructors may ask questions about it (see [submission.md](submission.md#what-the-player-may-import)).
 
-The submission is collected from GitHub: the content of the directory `sweepstone`, at the top level of the repository each student communicated for the course, is copied into `submissions/<github-handle>/`. For example, for the GitHub handle `G-0x733` and the repository `ci26`, `https://github.com/G-0x733/ci26` holds in `sweepstone/` everything that goes in `submissions/G-0x733/`: `player.py`, and any other file it uses. See [submission.md](submission.md) for what to do, step by step.
+The submission is collected from GitHub: the content of the directory `sweepstone`, at the top level of the repository each student uses for the course, is copied into `submissions/<github-handle>/`. For example, for the GitHub handle `G-0x733` and the repository `ci26`, `https://github.com/G-0x733/ci26` holds in `sweepstone/` everything that goes in `submissions/G-0x733/`: `player.py`, and any other file it uses. See [submission.md](submission.md) for what to do, step by step.
 
 The base class, in short:
 
@@ -99,13 +99,15 @@ From the `project-work` directory, `uv run python tournament.py` runs the compet
 
 `qualify` must run before `play`, and `play` before `rank`; `prepare-deal` can run any time before `play`, as many times as needed. In `qualify` and `play`, the matches run in parallel, each on its own CPUs. `play` skips the matches whose results already exist: after an interruption, run it again to go on. All the files are JSON.
 
-For example, the 5 qualifying deals, made by `qualify` with the options in `sweepstone.json`, and then 15 more deals of three sizes, three rounds each:
+For example, a pool of deals of several sizes, 5 for each size, three rounds each; `qualify` uses the first 5 deals, those of the first `prepare-deal`:
 
 ```sh
-uv run python tournament.py qualify
+$EDITOR sweepstone.json
 uv run python tournament.py prepare-deal --num-deals 5 --num-cards 100 --discarded 10 --rounds 3 --seed 42
 uv run python tournament.py prepare-deal --num-deals 5 --num-cards 50 --discarded 24 --rounds 3 --seed 42
+# ...
 uv run python tournament.py prepare-deal --num-deals 5 --num-cards 10 --discarded 0 --rounds 3 --seed 42
+uv run python tournament.py qualify
 uv run python tournament.py play
 uv run python tournament.py rank
 ```
@@ -142,7 +144,7 @@ The command line is `tournament.py [-v] [-d DIR] STEP [OPTIONS]`: the options of
 
 ### The Options of the Games
 
-`prepare-deal` reads the options of the games from `sweepstone.json`, in the current directory, or from the file given with `--options`. Without either, the defaults are used, the same as in the `sweepstone.json` of the `project-work` directory. An example, with a fixed deal of 10 cards, 2 of them discarded:
+The `sweepstone.json` of the `project-work` directory holds the global options of the games. `prepare-deal` reads them from `sweepstone.json`, in the current directory, or from the file given with `--options`; without either, it uses the defaults, the same as in the `sweepstone.json` of `project-work`. It applies the options given on its command line, and copies the result into the `sweepstone.json` of each deal it makes, `deals/D/sweepstone.json`, adding the deal itself, which takes the place of `num_cards`, `discarded`, and `seed`. Thus, a later change to the global options does not affect the deals already in the pool. An example, with a fixed deal of 10 cards, 2 of them discarded:
 
 ```json
 {

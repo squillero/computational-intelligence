@@ -39,7 +39,8 @@ The ranking is by score, and all the players are scored on exactly the same deal
 
 For example, take a pool of 10 deals. *R2/D2* forfeits a game on deal 3, so deal 3 is removed. *HAL-9000* forfeits on deals 5 and 7, so *HAL-9000* is removed, and deals 5 and 7 are valid again. The ranking sums, for each remaining player, the games on deals 1, 2, and 4 to 10 against the other remaining players.
 
-> [!NOTE] Sweepstone is not a zero-sum game: what a player scores is not what the opponent loses, and the cards left on the table at the end of a game count for nobody. The ranking counts **points**, not wins.
+> [!NOTE]
+> Sweepstone is not a zero-sum game: what a player scores is not what the opponent loses, and the cards left on the table at the end of a game count for nobody. The ranking counts **points**, not wins.
 
 ## Scoring the Exam
 
@@ -54,7 +55,8 @@ A player that does not beat *Greedor the Collector* (see [greedor.md](greedor.md
 
 ## Running the Competition
 
-> [!NOTE] See [package.md](package.md#running-the-competition) for how to run the competition: what each step does, its options, and where the results go.
+> [!NOTE]
+> See [package.md](package.md#running-the-competition) for how to run the competition: what each step does, its options, and where the results go.
 
 In short: edit `sweepstone.json`, in `project-work`, with the options of the games (the rounds, the time and memory limits, and so on); then run `prepare-deal` once for each size of the deals, giving on the command line only the number of cards and of discarded cards, while all the other options come from `sweepstone.json`. Each deal keeps a copy of the options it was made with, so a later change to the file does not affect the deals already in the pool. Then `qualify` plays the qualification against *Greedor the Collector* on the first 5 deals, `play` plays all the matches, and `rank` prints the ranking:
 
@@ -69,6 +71,8 @@ uv run python tournament.py play
 uv run python tournament.py rank
 ```
 
-> [!NOTE] The steps can be run again at any time. A new `qualify` plays all the submissions again, from scratch, and writes a new list of competitors, keeping the previous list renamed with the date and time; a new `play` then plays only the matches not played yet, that is, those of the new competitors, and the matches on any deal added in the meantime.
+> [!NOTE]
+> The steps can be run again at any time. A new `qualify` plays all the submissions again, from scratch, and writes a new list of competitors, keeping the previous list renamed with the date and time; a new `play` then plays only the matches not played yet, that is, those of the new competitors, and the matches on any deal added in the meantime.
 
-> [!IMPORTANT] The results of the matches are stored by the `NAME` of the players, in `deals/D/A - B.json`, and never updated. A new version of a submission must change the `NAME` of its player, for example appending `v2`: otherwise, `play` reuses the results of the old version.
+> [!IMPORTANT]
+> The results of the matches are stored by the `NAME` of the players, in `deals/D/A - B.json`, and never updated. A new version of a submission must change the `NAME` of its player, for example appending `v2`: otherwise, `play` reuses the results of the old version.

@@ -2,13 +2,14 @@
 
 What to do, step by step, to take part in the competition: set up the two repositories, write the player, check it, and push it to GitHub.
 
-> [!IMPORTANT] The deadline is 168 hours (7 days) before the start of the official timeslot of the exam.
+> [!IMPORTANT]
+> The deadline is 168 hours (7 days) before the start of the official timeslot of the exam.
 
 ## Where the Submission Lives
 
-Your submission is the directory `sweepstone`, at the top level of the GitHub repository you communicated for the course. At the deadline, the content of that directory is fetched and copied into `submissions/<github-handle>/` of the course repository, `computational-intelligence`, where `tournament.py` runs it.
+Your submission is the directory `sweepstone`, at the top level of the GitHub repository you use for the course. At the deadline, the content of that directory is fetched and copied into `submissions/<github-handle>/` of the course repository, `computational-intelligence`, where `tournament.py` runs it.
 
-For example, Ms. Ada Lovelace, whose GitHub handle is `G-0x733`, communicated the repository `ci26`:
+For example, Ms. Ada Lovelace, whose GitHub handle is `G-0x733`, uses the repository `ci26` for the course:
 
 ```text
 https://github.com/G-0x733/ci26
@@ -92,7 +93,8 @@ The player may import only:
   - `z3-solver`
 - any other module or package, as source files in your `sweepstone` directory.
 
-> [!TIP] If you think another package could be of interest to all the students, contact the instructors as soon as possible: if it is added to the course environment, everybody can use it.
+> [!TIP]
+> If you think another package could be of interest to all the students, contact the instructors as soon as possible: if it is added to the course environment, everybody can use it.
 
 Nothing else can be installed for the competition: any other code the player uses, your own or not, must be in the submission, as source files in your `sweepstone` directory, next to `player.py`, which can import them; the player may also read data files of its directory. You are responsible for all the code of your submission, and the instructors may ask questions about it. Give your modules names that no other package uses: a module named `random.py`, for example, would hide the standard one.
 
@@ -106,8 +108,10 @@ uv run python tournament.py qualify
 
 `qualify` plays all the submissions again at each run, so run it again after each change to the player.
 
-> [!IMPORTANT] The results of the matches are stored by the `NAME` of the players. Each new version of your player must have a new `NAME`, for example appending `v2`: otherwise, the results of an old version may be used instead.
- To see the hidden cards while debugging, set `"debug": true` in `sweepstone.json` (see [package.md](package.md#the-options-of-the-games)), and set it back to `false` when done.
+> [!IMPORTANT]
+> The results of the matches are stored by the `NAME` of the players. Each new version of your player must have a new `NAME`, for example appending `v2`: otherwise, the results of an old version may be used instead.
+
+To see the hidden cards while debugging, set `"debug": true` in `sweepstone.json` (see [package.md](package.md#the-options-of-the-games)), and set it back to `false` when done.
 
 ## 4. Push the Player
 
@@ -132,4 +136,4 @@ Students who work in a team submit the same player, each in the `sweepstone` dir
 - [ ] `sweepstone/player.py` defines a class `Player`, derived from `sweepstone.Player`, that calls `super().__init__()`.
 - [ ] `NAME`, `AUTHOR`, and `POLITO_ID` are set; in a team, `NAME` is the same for all the members.
 - [ ] Apart from the standard library and the packages listed above, everything the player imports or reads is in `sweepstone/`, and pushed with it.
-- [ ] The player beats *Greedor the Collector*: to check, link your submission as `submissions/<github-handle>` (see [step 1](#1-set-up-the-two-repositories)) and check with `uv run python tournament.py qualify` (see [step 3](#3-check-the-player)).
+- [ ] The player beats *Greedor the Collector*: to check, use `uv run python tournament.py qualify` (see [step 3](#3-check-the-player)).
