@@ -1,10 +1,14 @@
 {
     "num_cards": 100,
     "discarded": 10,
-    "seed": null,
+    "seed": 42,
     "rounds": 1,
-    "timeouts": {"load": 30, "game_start": 10, "play": 2},
-    "memory_limit": 8,
+    "timeouts": {
+        "load": 30.0,
+        "game_start": 10.0,
+        "play": 2.0
+    },
+    "memory_limit": 8.0,
     "cpus": 1,
     "debug": false
 }

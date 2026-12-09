@@ -5,10 +5,14 @@
 
 """Runs the Sweepstone competition in four steps, as docs/tournament.md says.
 
+`init`, before them, writes the options file to edit.
+
 \b
-  prepare-deal  adds deals to the pool (deals/000/deal.json,
-                deals/001/...); run it several times, with different
-                options, to make the pool
+  init          writes sweepstone.json with all the default options of the
+                games and seed 42, if it does not exist yet
+  prepare-deal  adds a deal to the pool (deals/000/deal.json, then
+                deals/001/deal.json, ...); run it once for each deal, with
+                different options for deals of different sizes
   qualify       plays each submission against Greedor on the first 5 deals, and
                 writes the players, their submissions, and the competitors
                 in deals/submissions.json; if there are no deals yet, it
@@ -45,13 +49,12 @@ from sweepstone._options import Deal, Options, Timeouts
 from sweepstone._qualification import (
     DEFAULT_QUALIFIER,
     DEFAULT_SUBMISSIONS,
-    QUALIFYING_DEALS,
     qualify,
 )
 from sweepstone._signature import PLAYER_FILE
 
 DEFAULT_DEALS = Path("deals")
-DEFAULT_NUM_DEALS = QUALIFYING_DEALS
+INIT_SEED = 42  # the seed init writes, so the pool is reproducible
 
 
 # The command line
@@ -79,19 +82,22 @@ def common_options(
     ctx.obj = deals
 
 
+@app.command("init")
+def init_command() -> None:
+    """Writes sweepstone.json with all the default options, and a seed."""
+    with _errors_reported():
+        if DEFAULT_OPTIONS.exists():
+            raise FileExistsError(
+                f"{DEFAULT_OPTIONS} already exists: edit it, or delete it to "
+                "start again from the defaults"
+            )
+        Options(seed=INIT_SEED).save(DEFAULT_OPTIONS)
+        logger.info("Wrote the default options in %s", DEFAULT_OPTIONS)
+
+
 @app.command("prepare-deal")
 def prepare_deal_command(
     ctx: typer.Context,
-    num_deals: Annotated[
-        int,
-        typer.Option(
-            "-n",
-            "--num-deals",
-            min=1,
-            metavar="N",
-            help="The number of deals to add to the pool.",
-        ),
-    ] = DEFAULT_NUM_DEALS,
     options_file: Annotated[
         Path | None,
         typer.Option(
@@ -193,7 +199,7 @@ def prepare_deal_command(
         ),
     ] = None,
 ) -> None:
-    """Adds deals to the pool, with the options of the games."""
+    """Adds a deal to the pool, with the options of the games."""
     with _errors_reported():
         options = read_options(
             options_file,
@@ -210,7 +216,7 @@ def prepare_deal_command(
             debug=debug,
         )
         warn_if_random(options)
-        prepare_deal(options, num_deals, ctx.obj)
+        prepare_deal(options, 1, ctx.obj)
 
 
 # The number of matches in parallel, an option of qualify and play
@@ -245,7 +251,8 @@ def qualify_command(
             "--all",
             help=(
                 "Let all the submissions that can be loaded run, whatever their "
-                "score, the player to beat included."
+                "score, the player to beat included, which also plays against "
+                "itself."
             ),
         ),
     ] = False,

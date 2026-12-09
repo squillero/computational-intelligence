@@ -31,6 +31,8 @@ class Timeouts:
                 raise ValueError(
                     f"Invalid timeout {name}={value!r}: use a positive number of seconds"
                 )
+            # Always a float, even if given as an integer, such as 30 in JSON
+            object.__setattr__(self, name, float(value))
 
 
 @dataclass(frozen=True)
@@ -147,6 +149,9 @@ class Options:
                 f"Invalid memory_limit={self.memory_limit!r}: "
                 "use a positive number of GiB, or null for no limit"
             )
+        if self.memory_limit is not None:
+            # Always a float, even if given as an integer, such as 8 in JSON
+            object.__setattr__(self, "memory_limit", float(self.memory_limit))
         if self.cpus is not None and not (_is_integer(self.cpus) and self.cpus > 0):
             raise ValueError(
                 f"Invalid cpus={self.cpus!r}: use a positive integer, or null for no limit"

@@ -77,7 +77,8 @@ class Qualification:
     # Why each submission that is not a player isn't
     rejected: dict[str, str]
     # The total score of each player that played, over all the games of
-    # the qualification, and the qualifier's in the same games
+    # the qualification, and the qualifier's in the same games; with
+    # `everyone`, the qualifier plays too, against itself
     qualification: dict[str, tuple[int, int]]
 
     @classmethod
@@ -262,7 +263,8 @@ def qualify(
     same NAME but different code are renamed (see `group_by_name`). A player
     takes part in the competition if its total score is higher than the
     qualifier's; with `everyone`, all the players that can be loaded take
-    part, the qualifier included. Prints who can run and who can't, and
+    part, the qualifier included, which then also plays against itself.
+    Prints who can run and who can't, and
     writes `submissions.json`, in the directory of the deals, with the
     players and their submissions, the signature of each submission, and
     the competitors, for `play` and `rank`.
@@ -337,13 +339,21 @@ def qualify(
 
     back_up_qualification(deals_dir)
     # One round on each deal
-    pairs = ((name, qualifier) for name in teams)
+    pairs = [(name, qualifier) for name in teams]
+    if everyone:
+        # The qualifier competes too, so it plays against itself, a copy of
+        # it under another name, as the results are kept by NAME
+        copy = f"{qualifier} (copy)"
+        paths[copy] = qualifier_path
+        pairs.append((copy, qualifier))
     results = Results()
     for result in play_matches(pairs, deal_dirs, paths, jobs, rounds=1, save=False):
         results.add(result)
 
     deals = [d.name for d in deal_dirs]
     scores = qualifying_totals(results.games, qualifier, deals)
+    if everyone:
+        scores[qualifier] = scores.pop(copy)
     competitors = [qualifier] if everyone else list()
     excluded = dict()
     for name in sorted(teams):
@@ -363,7 +373,7 @@ def qualify(
         competitors=sorted(competitors),
         excluded=excluded,
         rejected=dict(sorted(rejected.items())),
-        qualification={name: scores[name] for name in sorted(teams)},
+        qualification=dict(sorted(scores.items())),
     )
     qualification.save(deals_dir)
     show_qualification(qualification)
@@ -427,6 +437,7 @@ def show_qualification(qualification: Qualification) -> None:
     for submission in sorted(names.keys() | qualification.rejected.keys()):
         name = names.get(submission, "")
         total, other = qualification.qualification.get(name, ("", ""))
+        shown = f"{name} (qualifier)" if name == qualifier else name
         if submission in qualification.rejected:
             reason = qualification.rejected[submission]
             outcome = f"[red]can't run[/red]: {reason}"
@@ -434,10 +445,8 @@ def show_qualification(qualification: Qualification) -> None:
             outcome = f"[red]can't run[/red]: {qualification.excluded[name]}"
         elif name in qualification.competitors:
             outcome = "[green]can run[/green]"
-            if name == qualifier:
-                outcome += ", as the player to beat"
         else:
             # The qualifier, when it does not take part
             continue
-        table.add_row(submission, name, str(total), str(other), outcome)
+        table.add_row(submission, shown, str(total), str(other), outcome)
     Console().print(table)

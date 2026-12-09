@@ -101,7 +101,7 @@ Nothing else can be installed for the competition: any other code the player use
 ## 3. Check the Player
 
 ```sh
-uv run python sweepstone-cup.py qualify
+uv run sweepstone-cup.py qualify
 ```
 
 `qualify` plays each submission in `submissions/` against *Greedor the Collector*, on the 5 qualifying deals, and prints who qualifies, with the scores. A player that does not beat *Greedor the Collector* is excluded from the competition (see [tournament.md](tournament.md#scoring-the-project-work)).
@@ -111,7 +111,7 @@ uv run python sweepstone-cup.py qualify
 > [!IMPORTANT]
 > The results of the matches are stored by the `NAME` of the players. Each new version of your player must have a new `NAME`, for example appending `v2`: otherwise, the results of an old version may be used instead.
 
-To see the hidden cards while debugging, set `"debug": true` in `sweepstone.json` (see [package.md](package.md#the-options-of-the-games)), and set it back to `false` when done.
+To see the hidden cards while debugging, set `"debug": true` in `sweepstone.json` (see [package.md](package.md#sweepstonejson-the-options-of-the-games)), and set it back to `false` when done.
 
 ## 4. Push the Player
 
@@ -136,4 +136,4 @@ Students who work in a team submit the same player, each in the `sweepstone` dir
 - [ ] `sweepstone/player.py` defines a class `Player`, derived from `sweepstone.Player`, that calls `super().__init__()`.
 - [ ] `NAME`, `AUTHOR`, and `POLITO_ID` are set; in a team, `NAME` and the code are the same for all the members.
 - [ ] Apart from the standard library and the packages listed above, everything the player imports or reads is in `sweepstone/`, and pushed with it.
-- [ ] The player beats *Greedor the Collector*: to check, use `uv run python sweepstone-cup.py qualify` (see [step 3](#3-check-the-player)).
+- [ ] The player beats *Greedor the Collector*: to check, use `uv run sweepstone-cup.py qualify` (see [step 3](#3-check-the-player)).

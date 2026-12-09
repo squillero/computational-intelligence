@@ -51,24 +51,25 @@ The project work is worth up to 12 points:
 
 A player that does not beat *Greedor the Collector* (see [greedor.md](greedor.md)) over 10 games, one round on each of the first 5 deals of the pool, is **excluded**, as if it had never been submitted. *Greedor the Collector* itself is not ranked.
 
-`uv run python sweepstone-cup.py qualify` plays each submission in `submissions/` against *Greedor the Collector*, as in the qualification, and lists those that qualify (see [package.md](package.md#running-the-competition)).
+`uv run sweepstone-cup.py qualify` plays each submission in `submissions/` against *Greedor the Collector*, as in the qualification, and lists those that qualify (see [package.md](package.md#running-the-competition)).
 
 ## Running the Competition
 
 > [!NOTE]
 > See [package.md](package.md#running-the-competition) for how to run the competition: what each step does, its options, and where the results go.
 
-In short: edit `sweepstone.json`, in `project-work`, with the options of the games (the rounds, the time and memory limits, and so on); then run `prepare-deal` once for each size of the deals, giving on the command line only the number of cards and of discarded cards, while all the other options come from `sweepstone.json`. Each deal keeps a copy of the options it was made with, in `deals/D/deal.json`, so a later change to the file does not affect the deals already in the pool; to change a single deal, edit its `deal.json`. Then `qualify` plays the qualification against *Greedor the Collector* on the first 5 deals, `play` plays all the matches, and `rank` prints the ranking:
+In short: edit `sweepstone.json`, in `project-work` (`init` writes it with the defaults, if it is missing), with the options of the games (the rounds, the time and memory limits, and so on); then run `prepare-deal` once for each deal, giving on the command line only the number of cards and of discarded cards (each run with the same numbers adds a different deal of that size), while all the other options come from `sweepstone.json`. Each deal keeps a copy of the options it was made with, in `deals/D/deal.json`, so a later change to the file does not affect the deals already in the pool; to change a single deal, edit its `deal.json`. Then `qualify` plays the qualification against *Greedor the Collector* on the first 5 deals, `play` plays all the matches, and `rank` prints the ranking:
 
 ```sh
+uv run sweepstone-cup.py init   # only if there is no sweepstone.json
 $EDITOR sweepstone.json
-uv run python sweepstone-cup.py prepare-deal --num-cards C1 --discarded D1
-uv run python sweepstone-cup.py prepare-deal --num-cards C2 --discarded D2
+uv run sweepstone-cup.py prepare-deal --num-cards C1 --discarded D1
+uv run sweepstone-cup.py prepare-deal --num-cards C2 --discarded D2
 # ...
-uv run python sweepstone-cup.py prepare-deal --num-cards Cn --discarded Dn
-uv run python sweepstone-cup.py qualify
-uv run python sweepstone-cup.py play
-uv run python sweepstone-cup.py rank
+uv run sweepstone-cup.py prepare-deal --num-cards Cn --discarded Dn
+uv run sweepstone-cup.py qualify
+uv run sweepstone-cup.py play
+uv run sweepstone-cup.py rank
 ```
 
 > [!NOTE]

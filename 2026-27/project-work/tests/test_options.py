@@ -34,8 +34,10 @@ def test_defaults_match_package_md() -> None:
     assert (options.memory_limit, options.cpus, options.debug) == (8, 1, False)
 
 
-def test_shipped_options_are_the_defaults() -> None:
-    assert Options.load(Path(__file__).parent.parent / "sweepstone.json") == Options()
+def test_shipped_options_are_those_of_init() -> None:
+    # The defaults, with the seed that `sweepstone-cup.py init` writes
+    shipped = Options.load(Path(__file__).parent.parent / "sweepstone.json")
+    assert shipped == Options(seed=42)
 
 
 def test_empty_object_gives_defaults() -> None:
@@ -57,6 +59,13 @@ def test_load_options(tmp_path: Path) -> None:
     # The other timeouts keep their default
     assert options.timeouts == Timeouts(play=0.5)
     assert options.debug is True
+
+
+def test_limits_are_floats() -> None:
+    options = Options.from_dict({"timeouts": {"load": 60, "play": 1}, "memory_limit": 4})
+    assert all(isinstance(t, float) for t in vars(options.timeouts).values())
+    assert isinstance(options.memory_limit, float)
+    assert isinstance(Options(memory_limit=None).memory_limit, type(None))
 
 
 @pytest.mark.parametrize("memory_limit", [2.5, 16, None])

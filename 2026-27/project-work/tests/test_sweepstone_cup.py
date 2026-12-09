@@ -70,7 +70,6 @@ def parse_prepare_deal(*argv: str) -> dict[str, object]:
 
 def options_from(*argv: str) -> Options:
     params = parse_prepare_deal(*argv)
-    del params["num_deals"]
     return read_options(params.pop("options_file"), **params)
 
 
@@ -93,14 +92,19 @@ def test_every_option_has_a_flag() -> None:
         assert f"--{name.replace('_', '-')}" in flags
 
 
-def test_num_deals_and_rounds() -> None:
-    assert parse_prepare_deal()["num_deals"] == 5
-    assert parse_prepare_deal("-n", "3")["num_deals"] == 3
+def test_rounds() -> None:
     assert options_from().rounds == 1
     assert options_from("-r", "3").rounds == 3
-    for option in ("-n", "-r"):
-        with pytest.raises(typer.BadParameter):
-            parse_prepare_deal(option, "0")
+    with pytest.raises(typer.BadParameter):
+        parse_prepare_deal("-r", "0")
+
+
+def test_prepare_deal_adds_one_deal(tmp_path: Path) -> None:
+    for _ in range(2):
+        assert run("prepare-deal", "--seed", "1") == 0
+    assert [d.name for d in find_deals(tmp_path / "deals")] == ["000", "001"]
+    # No option sets the number of deals
+    assert run("prepare-deal", "-n", "2") != 0
 
 
 def test_no_options_file_gives_defaults() -> None:
@@ -207,6 +211,26 @@ def test_sizes_with_a_deal_in_the_options_are_rejected() -> None:
     write_json("sweepstone.json", {"deal": DEAL})
     with pytest.raises(ValueError, match="there is a fixed deal"):
         options_from("--discarded", "2")
+
+
+# init
+
+
+def test_init_writes_the_default_options() -> None:
+    assert run("init") == 0
+    data = json.loads(Path("sweepstone.json").read_text(encoding="utf-8"))
+    # All the options, not only those that differ from the defaults
+    assert data.keys() == {f.name for f in fields(Options)} - {"deal"}
+    # The limits are written as floats, such as 30.0, not 30
+    assert all(isinstance(t, float) for t in data["timeouts"].values())
+    assert isinstance(data["memory_limit"], float)
+    assert Options.load("sweepstone.json") == Options(seed=42)
+
+
+def test_init_keeps_an_existing_file() -> None:
+    write_json("sweepstone.json", {"num_cards": 20})
+    assert run("init") == 1
+    assert Options.load("sweepstone.json") == Options(num_cards=20)
 
 
 # prepare-deal
@@ -396,14 +420,15 @@ GREEDOR_NAME, SMALLEST, IDLE = "Greedor the Collector", "Smallest", "Idle Foreve
 def test_whole_competition(tmp_path: Path) -> None:
     submissions = make_submissions(tmp_path)
     deals = tmp_path / "deals"
-    assert (
-        run(
-            *["prepare-deal", "-n", "2", "-r", "2", "--seed", "1", "--num-cards", "16"],
-            *["--discarded", "4"],
-            *["--timeout-play", "0.3", "--timeout-game-start", "1"],
+    for _ in range(2):
+        assert (
+            run(
+                *["prepare-deal", "-r", "2", "--seed", "1", "--num-cards", "16"],
+                *["--discarded", "4"],
+                *["--timeout-play", "0.3", "--timeout-game-start", "1"],
+            )
+            == 0
         )
-        == 0
-    )
     # The competitors are not known yet
     assert run("play") == 1
 
@@ -449,6 +474,8 @@ def test_whole_competition(tmp_path: Path) -> None:
     assert qualification.excluded == {}
     assert set(qualification.rejected) == {"delta", "epsilon"}
     assert qualification.submissions_of(SMALLEST) == ["alpha", "alpha2"]
+    # Greedor played against itself, and the two scores are in the totals
+    assert set(qualification.qualification) == {GREEDOR_NAME, IDLE, SMALLEST}
     # The previous list of competitors is kept, renamed with the date and time
     [old_list] = deals.glob("submissions-*.json")
     assert json.loads(old_list.read_text())["competitors"] == []
@@ -477,7 +504,7 @@ def test_whole_competition(tmp_path: Path) -> None:
     # A player whose code changed since the qualification can't play
     player = submissions / "alpha/player.py"
     player.write_text(player.read_text().replace('"Smallest"', '"Smallest v2"'))
-    assert run("prepare-deal", "-n", "1", "--seed", "1", "--num-cards", "16") == 0
+    assert run("prepare-deal", "--seed", "1", "--num-cards", "16") == 0
     assert run("play") == 1
 
 
@@ -494,7 +521,7 @@ def test_same_name_with_different_code_is_renamed(tmp_path: Path) -> None:
     # alpha3 has a helper more: same NAME, different code
     (submissions / "alpha3/helper.py").write_text("X = 1\n")
     deals = tmp_path / "deals"
-    assert run("prepare-deal", "-n", "1", "--seed", "1", "--num-cards", "16") == 0
+    assert run("prepare-deal", "--seed", "1", "--num-cards", "16") == 0
     assert run("qualify", "--all") == 0
 
     qualification = Qualification.load(deals)
@@ -596,7 +623,7 @@ def test_qualify_checks_its_input_before_preparing_deals(tmp_path: Path) -> None
 
 @pytest.mark.parametrize("step", ["play", "rank"])
 def test_invalid_competitors_file_is_reported(tmp_path: Path, step: str) -> None:
-    assert run("prepare-deal", "-n", "1", "--seed", "1") == 0
+    assert run("prepare-deal", "--seed", "1") == 0
     write_json(tmp_path / "deals/submissions.json", {"qualifier": "x"})
     with pytest.raises(ValueError, match="missing competitors.*run qualify again"):
         Qualification.load(tmp_path / "deals")
