@@ -190,3 +190,6 @@ CLAUDE.md
 *.pot
 *.potx
 *.potm
+
+# GitHub Copilot
+.github/copilot-instructions.md
