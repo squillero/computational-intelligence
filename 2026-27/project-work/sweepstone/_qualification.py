@@ -14,17 +14,14 @@ from rich.console import Console
 from rich.table import Table
 
 from sweepstone._deals import (
-    DEAL_FILE,
     find_deals,
     has_deals,
-    load_options,
-    prepare_deal,
-    warn_if_random,
+    load_deal,
 )
 from sweepstone._logger import sweepstone_logger as logger
 from sweepstone._match_runner import check_submission, max_parallel_matches
 from sweepstone._matches import GameResult, Results, Slots, play_matches
-from sweepstone._options import Options, read_json, to_json
+from sweepstone._options import Directories, Options, read_json, to_json
 from sweepstone._signature import (
     PLAYER_FILE,
     differences,
@@ -34,8 +31,6 @@ from sweepstone._signature import (
 )
 
 __all__ = [
-    "DEFAULT_QUALIFIER",
-    "DEFAULT_SUBMISSIONS",
     "Qualification",
     "Submission",
     "find_submissions",
@@ -44,8 +39,6 @@ __all__ = [
     "qualifying_totals",
 ]
 
-DEFAULT_SUBMISSIONS = Path("submissions")
-DEFAULT_QUALIFIER = "squillero"
 QUALIFYING_DEALS = 5
 SUBMISSIONS_FILE = "submissions.json"
 
@@ -62,7 +55,6 @@ class Qualification:
     """
 
     qualifier: str  # the NAME of the player to beat
-    qualifier_player: str  # its player.py
     submissions: str  # the directory of the submissions
     deals: list[str]
     # Each player that can be loaded, with its submissions, which are the
@@ -117,9 +109,7 @@ class Qualification:
     def competitor_paths(self) -> dict[str, Path]:
         """Returns the `player.py` of each competitor, by NAME."""
         return {
-            name: Path(self.qualifier_player)
-            if name == self.qualifier
-            else Path(self.submissions) / self.players[name][0] / PLAYER_FILE
+            name: Path(self.submissions) / self.players[name][0] / PLAYER_FILE
             for name in self.competitors
         }
 
@@ -164,7 +154,9 @@ def find_submissions(
 
     The id of a submission is the name of its directory; the other files in
     the directory are for the player's own use. The submissions that can't
-    be loaded are left out, and why goes in `problems`, if given.
+    be loaded are left out, and why goes in `problems`, if given. What a
+    submission writes while loaded goes on the screen only with -vv, each line
+    after its id.
     """
 
     paths = sorted(directory.glob(f"*/{PLAYER_FILE}"))
@@ -184,7 +176,7 @@ def find_submissions(
 def _load(path: Path, options: Options, slot: int) -> tuple[str | None, str | None]:
     """Returns the NAME of a submission, or why it can't be loaded."""
     try:
-        name, _ = check_submission(path, options, slot)
+        name, _ = check_submission(path, options, slot, label=path.parent.name)
     except RuntimeError as problem:
         return None, str(problem)
     return name, None
@@ -192,7 +184,6 @@ def _load(path: Path, options: Options, slot: int) -> tuple[str | None, str | No
 
 def group_by_name(
     submissions: dict[str, Submission],
-    qualifier: str,
     fingerprints: dict[str, dict[str, str]],
     rejected: dict[str, str],
 ) -> dict[str, list[str]]:
@@ -202,20 +193,14 @@ def group_by_name(
     tells, are a team, and the first one plays for all. If the code of the
     submissions with the same NAME differs, each group with the same code is
     a player, renamed with the tag of its signature, as
-    `Greedor (conflict_0x...)`. A submission whose player has the NAME of
-    the qualifier goes in `rejected`.
+    `Greedor (conflict_0x...)`.
 
     Returns the players, each with its submissions.
     """
 
     by_name: dict[str, list[str]] = dict()
     for submission, found in sorted(submissions.items()):
-        if found.name == qualifier:
-            rejected[submission] = (
-                f"its NAME is the one of the player to beat, {qualifier!r}: change NAME"
-            )
-        else:
-            by_name.setdefault(found.name, []).append(submission)
+        by_name.setdefault(found.name, []).append(submission)
     players: dict[str, list[str]] = dict()
     for name, team in by_name.items():
         by_code: dict[str, list[str]] = dict()
@@ -247,16 +232,18 @@ def conflict_name(name: str, code: str) -> str:
 
 
 def qualify(
-    submissions_dir: Path,
-    deals_dir: Path,
-    qualifier_path: Path = DEFAULT_SUBMISSIONS / DEFAULT_QUALIFIER / PLAYER_FILE,
+    directories: Directories,
+    qualifier: str,
+    options: Options,
     jobs: int | None = None,
     everyone: bool = False,
 ) -> Qualification:
     """Plays each player against the qualifier on the first deals.
 
-    If there are no deals yet, it prepares the qualifying ones first, with
-    the options in `sweepstone.json`, as `prepare-deal` would.
+    The submissions and the deals are in `directories`; the qualifier is
+    the only submission whose player has the NAME `qualifier`. The options
+    of the games are `options`, with those of each deal, but for the rounds:
+    one on each deal.
 
     The players are known by their NAMEs: the submissions with the same
     NAME and the same code, those of a team, are one player; those with the
@@ -274,28 +261,18 @@ def qualify(
     time (see `back_up_qualification`).
     """
 
+    submissions_dir, deals_dir = directories.submissions, directories.deals
     # What may be wrong, before anything is written
-    if not qualifier_path.is_file():
-        raise FileNotFoundError(
-            f"No {qualifier_path}, the player to beat: run qualify from "
-            "project-work, or give the player to beat with --qualifier"
-        )
     if not submissions_dir.is_dir():
         raise FileNotFoundError(
-            f"No directory {submissions_dir}: give the directory of the "
-            f"submissions, such as {DEFAULT_SUBMISSIONS}, or run qualify from "
-            "project-work"
+            f"No directory {submissions_dir}: set the directory of the "
+            "submissions in sweepstone.json, or give it to qualify"
         )
     if not has_deals(deals_dir):
-        # The qualifying deals, as `prepare-deal` with the default options file
-        logger.info(
-            "No deals in %s: preparing the %d deals of the qualification",
-            deals_dir,
-            QUALIFYING_DEALS,
+        raise FileNotFoundError(
+            f"No deals in {deals_dir}: run prepare-deal first, at least "
+            f"{QUALIFYING_DEALS} times, for the deals of the qualification"
         )
-        options = load_options()
-        warn_if_random(options)
-        prepare_deal(options, QUALIFYING_DEALS, deals_dir)
     deal_dirs = find_deals(deals_dir)[:QUALIFYING_DEALS]
     if len(deal_dirs) < QUALIFYING_DEALS:
         logger.warning(
@@ -303,22 +280,14 @@ def qualify(
             len(deal_dirs),
             QUALIFYING_DEALS,
         )
-    first_options = Options.load(deal_dirs[0] / DEAL_FILE)
+    # The submissions are loaded with the options of the first deal
+    first_options = load_deal(deal_dirs[0], options)
     jobs = jobs or max_parallel_matches(first_options)
-    qualifier_id = qualifier_path.parent.name
-    try:
-        qualifier, _ = check_submission(qualifier_path, first_options)
-    except RuntimeError as problem:
-        raise ValueError(
-            f"Can't load the player to beat, {qualifier_path} ({problem}): fix "
-            "it, or give another one with --qualifier"
-        ) from problem
-
     problems = dict()
     submissions = find_submissions(submissions_dir, first_options, jobs, problems)
-    # The qualifier does not play against itself
-    submissions.pop(qualifier_id, None)
-    problems.pop(qualifier_id, None)
+    qualifier_id = _find_qualifier(submissions, qualifier, submissions_dir, problems)
+    # The qualifier plays against the others
+    qualifier_path = submissions.pop(qualifier_id).path
     if not submissions and not problems:
         logger.warning(
             "No submissions in %s, other than the player to beat: each "
@@ -326,14 +295,14 @@ def qualify(
             submissions_dir,
             PLAYER_FILE,
         )
+
     rejected = {s: f"can't be loaded: {problem}" for s, problem in problems.items()}
     # The code of all the submissions, even those that can't be loaded
     fingerprints = {
         path.parent.name: fingerprint(path.parent)
         for path in sorted(submissions_dir.glob(f"*/{PLAYER_FILE}"))
     }
-    fingerprints[qualifier_id] = fingerprint(qualifier_path.parent)
-    teams = group_by_name(submissions, qualifier, fingerprints, rejected)
+    teams = group_by_name(submissions, fingerprints, rejected)
     paths = {name: submissions[team[0]].path for name, team in teams.items()}
     paths[qualifier] = qualifier_path
 
@@ -347,7 +316,8 @@ def qualify(
         paths[copy] = qualifier_path
         pairs.append((copy, qualifier))
     results = Results()
-    for result in play_matches(pairs, deal_dirs, paths, jobs, rounds=1, save=False):
+    played = play_matches(pairs, deal_dirs, paths, options, jobs, rounds=1, save=False)
+    for result in played:
         results.add(result)
 
     deals = [d.name for d in deal_dirs]
@@ -365,7 +335,6 @@ def qualify(
     players = teams | {qualifier: [qualifier_id]}
     qualification = Qualification(
         qualifier=qualifier,
-        qualifier_player=str(qualifier_path),
         submissions=str(submissions_dir),
         deals=deals,
         players=dict(sorted(players.items())),
@@ -378,6 +347,31 @@ def qualify(
     qualification.save(deals_dir)
     show_qualification(qualification)
     return qualification
+
+
+def _find_qualifier(
+    submissions: dict[str, Submission],
+    qualifier: str,
+    directory: Path,
+    problems: dict[str, str],
+) -> str:
+    """Returns the id of the qualifier: the only submission with its NAME."""
+
+    found = sorted(s for s, found in submissions.items() if found.name == qualifier)
+    if not found:
+        unloaded = f" ({len(problems)} can't be loaded)" if problems else ""
+        raise ValueError(
+            f"No submission in {directory}{unloaded} has the NAME {qualifier!r}, "
+            "the player to beat: set qualifier in sweepstone.json to the NAME "
+            "of a player, or give it with --qualifier"
+        )
+    if len(found) > 1:
+        raise ValueError(
+            f"Several submissions in {directory} have the NAME {qualifier!r}, "
+            f"the player to beat: {', '.join(found)}; keep only one, and change "
+            "the NAME of the others"
+        )
+    return found[0]
 
 
 def back_up_qualification(deals_dir: Path) -> None:

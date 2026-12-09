@@ -34,12 +34,6 @@ def test_defaults_match_package_md() -> None:
     assert (options.memory_limit, options.cpus, options.debug) == (8, 1, False)
 
 
-def test_shipped_options_are_those_of_init() -> None:
-    # The defaults, with the seed that `sweepstone-cup.py init` writes
-    shipped = Options.load(Path(__file__).parent.parent / "sweepstone.json")
-    assert shipped == Options(seed=42)
-
-
 def test_empty_object_gives_defaults() -> None:
     assert Options.from_dict({}) == Options()
 
@@ -50,7 +44,7 @@ def test_load_options(tmp_path: Path) -> None:
         "discarded": 4,
         "seed": 42,
         "rounds": 3,
-        "timeouts": {"play": 0.5},
+        "limits": {"time": {"play": 0.5}},
         "debug": True,
     }
     options = Options.load(write_json(tmp_path / "options.json", data))
@@ -62,22 +56,25 @@ def test_load_options(tmp_path: Path) -> None:
 
 
 def test_limits_are_floats() -> None:
-    options = Options.from_dict({"timeouts": {"load": 60, "play": 1}, "memory_limit": 4})
+    options = Options.from_dict(
+        {"limits": {"time": {"load": 60, "play": 1}, "memory": 4}}
+    )
     assert all(isinstance(t, float) for t in vars(options.timeouts).values())
     assert isinstance(options.memory_limit, float)
-    assert isinstance(Options(memory_limit=None).memory_limit, type(None))
+    assert Options(memory_limit=None).memory_limit is None
 
 
 @pytest.mark.parametrize("memory_limit", [2.5, 16, None])
 def test_memory_limit(memory_limit: float | None) -> None:
     assert (
-        Options.from_dict({"memory_limit": memory_limit}).memory_limit == memory_limit
+        Options.from_dict({"limits": {"memory": memory_limit}}).memory_limit
+        == memory_limit
     )
 
 
 @pytest.mark.parametrize("cpus", [1, 4, None])
 def test_cpus(cpus: int | None) -> None:
-    assert Options.from_dict({"cpus": cpus}).cpus == cpus
+    assert Options.from_dict({"limits": {"cpu": cpus}}).cpus == cpus
 
 
 def test_deal_in_options() -> None:
@@ -121,9 +118,9 @@ def test_seed_makes_the_same_pool() -> None:
     [
         ({"num_card": 10}, "Unknown keys in options: num_card"),
         ({"num_discarded": 10}, "Unknown keys in options: num_discarded"),
-        ({"timeouts": {"move": 1}}, "Unknown keys in timeouts"),
-        ({"timeouts": {"play": -1}}, "Invalid timeout play"),
-        ({"timeouts": {"play": "fast"}}, "Invalid timeout play"),
+        ({"limits": {"time": {"move": 1}}}, "Unknown keys in time"),
+        ({"limits": {"time": {"play": -1}}}, "Invalid timeout play"),
+        ({"limits": {"time": {"play": "fast"}}}, "Invalid timeout play"),
         ({"num_cards": 1}, "Invalid num_cards"),
         ({"num_cards": 12.5}, "Invalid num_cards"),
         ({"num_cards": [10, 100]}, "Invalid num_cards"),
@@ -139,10 +136,12 @@ def test_seed_makes_the_same_pool() -> None:
         ({"seed": 1.5}, "Invalid seed"),
         ({"rounds": 0}, "Invalid rounds"),
         ({"rounds": 1.5}, "Invalid rounds"),
-        ({"memory_limit": 0}, "Invalid memory_limit"),
-        ({"memory_limit": "8G"}, "Invalid memory_limit"),
-        ({"cpus": 0}, "Invalid cpus"),
-        ({"cpus": 1.5}, "Invalid cpus"),
+        ({"limits": {"memory": 0}}, "Invalid memory_limit"),
+        ({"limits": {"memory": "8G"}}, "Invalid memory_limit"),
+        ({"limits": {"cpu": 0}}, "Invalid cpus"),
+        ({"limits": {"cpu": 1.5}}, "Invalid cpus"),
+        ({"limits": {"debug": True}}, "Unknown keys in limits"),
+        ({"cpus": 1}, "Unknown keys in options"),
         ({"deal": DEAL | {"player1": [1, 4, 6, "9"]}}, "Invalid player1 in deal"),
         ({"deal": DEAL | {"player2": [2, 3, 7, 1]}}, "Cards dealt twice"),
         ({"deal": DEAL | {"player2": [2, 3, 7]}}, "Uneven deal"),
@@ -165,7 +164,8 @@ def test_invalid_options_are_rejected(data: dict, error: str) -> None:
     [
         ({"debug": "yes"}, "Invalid debug"),
         ({"deal": "deal.json"}, "Invalid deal"),
-        ({"timeouts": 1}, "Invalid timeouts"),
+        ({"limits": {"time": 1}}, "Invalid time"),
+        ({"limits": 1}, "Invalid limits"),
         ([], "Invalid options"),
     ],
 )
@@ -177,4 +177,31 @@ def test_options_of_the_wrong_type_are_rejected(data: object, error: str) -> Non
 def test_errors_name_the_file(tmp_path: Path) -> None:
     path = write_json(tmp_path / "options.json", {"deal": DEAL | {"player2": [2, 2]}})
     with pytest.raises(ValueError, match="in deal in .*options.json"):
+        Options.load(path)
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        Options(),
+        Options(num_cards=20, discarded=4, seed=3, rounds=2, debug=True),
+        Options(deal=SMALL_DEAL, memory_limit=None, cpus=None),
+        Options(timeouts=Timeouts(load=1.5, game_start=0.5, play=0.25)),
+    ],
+)
+def test_options_round_trip_through_a_file(options: Options, tmp_path: Path) -> None:
+    path = tmp_path / "options.json"
+    options.save(path)
+    assert Options.load(path) == options
+
+
+def test_missing_file_is_reported(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError, match="No file .*missing.json"):
+        Options.load(tmp_path / "missing.json")
+
+
+def test_invalid_json_is_reported(tmp_path: Path) -> None:
+    path = tmp_path / "options.json"
+    path.write_text('{"seed": 1,}', encoding="utf-8")
+    with pytest.raises(ValueError, match="options.json"):
         Options.load(path)

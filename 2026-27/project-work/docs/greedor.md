@@ -35,4 +35,4 @@ class Player(sweepstone.Player):
         return max(points, key=lambda k: points[k])
 ```
 
-A player must beat *Greedor the Collector* to take part in the competition (see [tournament.md](tournament.md#scoring-the-project-work)). `uv run sweepstone-cup.py qualify` plays each submission in `submissions/` against it, as in the qualification, and lists those that qualify (see [package.md](package.md#running-the-competition)).
+A player must beat *Greedor the Collector* to take part in the competition (see [tournament.md](tournament.md#scoring-the-project-work)). `uv run sweepstone-cup.py qualify` plays each submission in `submissions/` against it, as in the qualification, and lists those that qualify, once the configuration and the deals are ready (see [submission.md](submission.md#3-check-the-player)).

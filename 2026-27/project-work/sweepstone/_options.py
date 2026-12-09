@@ -12,9 +12,12 @@ from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
-__all__ = ["Deal", "Options", "Timeouts", "read_json", "to_json"]
+__all__ = ["Deal", "Directories", "Options", "Timeouts", "read_json", "to_json"]
 
 _PILES = ("player1", "player2", "unused")
+# The keys of the options in JSON; those of the object `limits`, by field
+_KEYS = ("num_cards", "discarded", "deal", "seed", "rounds", "limits", "debug")
+_LIMITS = {"time": "timeouts", "memory": "memory_limit", "cpu": "cpus"}
 
 
 @dataclass(frozen=True)
@@ -33,6 +36,39 @@ class Timeouts:
                 )
             # Always a float, even if given as an integer, such as 30 in JSON
             object.__setattr__(self, name, float(value))
+
+
+@dataclass(frozen=True)
+class Directories:
+    """Where the competition keeps its files, relative to the current directory.
+
+    Attributes
+    ----------
+    deals : Path
+        The pool of deals, with the results of the matches.
+    submissions : Path
+        The submissions, one directory each, with its `player.py`; the
+        player to beat is one of them.
+    """
+
+    deals: Path = Path("deals")
+    submissions: Path = Path("submissions")
+
+    @classmethod
+    def from_dict(cls, data: Any, *, source: str = "directories") -> Directories:
+        """Builds the directories from a JSON object of paths; all are optional."""
+        _check_object(data, allowed={f.name for f in fields(cls)}, source=source)
+        for name, value in data.items():
+            if not isinstance(value, str) or not value:
+                raise ValueError(
+                    f"Invalid {name}={value!r} in {source}: use the path of a "
+                    'directory, such as "deals"'
+                )
+        return cls(**{name: Path(value) for name, value in data.items()})
+
+    def to_dict(self) -> dict[str, str]:
+        """Returns the directories as a JSON object, which `from_dict` reads back."""
+        return {name: path.as_posix() for name, path in vars(self).items()}
 
 
 @dataclass(frozen=True)
@@ -88,6 +124,10 @@ class Deal:
                 )
             piles[name] = frozenset(cards)
         return cls(**piles)
+
+    def to_dict(self) -> dict[str, list[int]]:
+        """Returns the deal as a JSON object, which `from_dict` reads back."""
+        return {name: sorted(getattr(self, name)) for name in _PILES}
 
     @classmethod
     def load(cls, path: Path | str) -> Deal:
@@ -206,17 +246,17 @@ class Options:
           with `num_cards` or `discarded`, as it sets the size of the deck;
         - `seed`, an integer, or `null`;
         - `rounds`, a positive integer;
-        - `timeouts`, an object with the `Timeouts` to change;
-        - `memory_limit`, a number of GiB, or `null` for no limit;
-        - `cpus`, an integer, or `null` for no limit;
+        - `limits`, an object with the limits of each player:
+          - `time`, an object with the `Timeouts` to change;
+          - `memory`, a number of GiB, or `null` for no limit;
+          - `cpu`, an integer, the number of CPUs, or `null` for no limit;
         - `debug`, `true` or `false`.
 
         `source` names the object in the error messages.
         """
 
-        _check_object(data, allowed={f.name for f in fields(cls)}, source=source)
-        simple = ("num_cards", "discarded", "seed", "rounds")
-        simple += ("memory_limit", "cpus", "debug")
+        _check_object(data, allowed=set(_KEYS), source=source)
+        simple = ("num_cards", "discarded", "seed", "rounds", "debug")
         options = {key: data[key] for key in simple if key in data}
         if "deal" in data:
             if "num_cards" in data or "discarded" in data:
@@ -225,11 +265,18 @@ class Options:
                     "the deal sets the size, so omit num_cards and discarded"
                 )
             options["deal"] = Deal.from_dict(data["deal"], source=f"deal in {source}")
-        if "timeouts" in data:
-            timeouts = data["timeouts"]
-            known = {f.name for f in fields(Timeouts)}
-            _check_object(timeouts, allowed=known, source=f"timeouts in {source}")
-            options["timeouts"] = Timeouts(**timeouts)
+        if "limits" in data:
+            limits = data["limits"]
+            source = f"limits in {source}"
+            _check_object(limits, allowed=set(_LIMITS), source=source)
+            for key in ("memory", "cpu"):
+                if key in limits:
+                    options[_LIMITS[key]] = limits[key]
+            if "time" in limits:
+                timeouts = limits["time"]
+                known = {f.name for f in fields(Timeouts)}
+                _check_object(timeouts, allowed=known, source=f"time in {source}")
+                options["timeouts"] = Timeouts(**timeouts)
         return cls(**options)
 
     @classmethod
@@ -250,11 +297,13 @@ class Options:
             data["discarded"] = self.discarded
             data["seed"] = self.seed
         else:
-            data["deal"] = {name: sorted(getattr(self.deal, name)) for name in _PILES}
+            data["deal"] = self.deal.to_dict()
         data["rounds"] = self.rounds
-        data["timeouts"] = vars(self.timeouts).copy()
-        data["memory_limit"] = self.memory_limit
-        data["cpus"] = self.cpus
+        data["limits"] = {
+            "time": vars(self.timeouts).copy(),
+            "memory": self.memory_limit,
+            "cpu": self.cpus,
+        }
         data["debug"] = self.debug
         return data
 

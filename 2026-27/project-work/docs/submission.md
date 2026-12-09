@@ -101,17 +101,23 @@ Nothing else can be installed for the competition: any other code the player use
 ## 3. Check the Player
 
 ```sh
+uv run sweepstone-cup.py init
+for i in {1..5}; do
+    uv run sweepstone-cup.py prepare-deal --num-cards $((i * 10)) --discarded $(((i - 1) * 4))
+done
 uv run sweepstone-cup.py qualify
 ```
 
-`qualify` plays each submission in `submissions/` against *Greedor the Collector*, on the 5 qualifying deals, and prints who qualifies, with the scores. A player that does not beat *Greedor the Collector* is excluded from the competition (see [tournament.md](tournament.md#scoring-the-project-work)).
+`init` writes the configuration, `sweepstone.json`, and `prepare-deal` adds a deal to the pool, in `deals/`: run them only once (see [sweepstone-cup.md](sweepstone-cup.md)). Then `qualify` plays each submission in `submissions/` against *Greedor the Collector*, on the 5 qualifying deals, and prints who qualifies, with the scores. A player that does not beat *Greedor the Collector* is excluded from the competition (see [tournament.md](tournament.md#scoring-the-project-work)).
 
 `qualify` plays all the submissions again at each run, so run it again after each change to the player. If it shows your player as, say, `Chaos Monkey (conflict_0x5B7E1468)`, another submission in `submissions/` has the same `NAME` but different code: see [Teams](#teams).
 
 > [!IMPORTANT]
 > The results of the matches are stored by the `NAME` of the players. Each new version of your player must have a new `NAME`, for example appending `v2`: otherwise, the results of an old version may be used instead.
 
-To see the hidden cards while debugging, set `"debug": true` in `sweepstone.json` (see [package.md](package.md#sweepstonejson-the-options-of-the-games)), and set it back to `false` when done.
+What your player writes, such as `print` and `ic`, is shown only with `-vv`, as in `uv run sweepstone-cup.py qualify -vv`, each line after its `NAME` (see [package.md](package.md#what-the-players-write)).
+
+To see the hidden cards while debugging, set `"debug": true` in `sweepstone.json` (see [package.md](package.md#sweepstonejson-the-configuration)), and set it back to `false` when done.
 
 ## 4. Push the Player
 

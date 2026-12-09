@@ -8,12 +8,13 @@
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
+from datetime import datetime
 from itertools import product
 from pathlib import Path
 from queue import Queue
 from typing import Self
 
-from sweepstone._deals import DEAL_FILE
+from sweepstone._deals import load_deal
 from sweepstone._game_manager import GameManager
 from sweepstone._logger import sweepstone_logger as logger
 from sweepstone._match_runner import MatchRunner
@@ -60,10 +61,13 @@ class Results:
 
     games: list[GameResult] = field(default_factory=list)
     move_times: dict[str, MoveTimes] = field(default_factory=dict)
+    # When each match ended, by deal and pair
+    played: dict[tuple[str, tuple[str, str]], datetime] = field(default_factory=dict)
 
     def add(self, data: dict) -> None:
         """Adds the results of a match, as `play_match` returns them."""
         pair = tuple(data["players"])
+        self.played[data["deal"], pair] = datetime.fromisoformat(data["played"])
         for game in data["games"]:
             self.games.append(
                 GameResult(
@@ -116,13 +120,15 @@ def play_match(
 
     `pair` holds the NAMEs of the players of `paths`, as the competition
     knows them. In each round, each player moves first once. Returns the
-    results as a JSON object; `deal` names the deal in it.
+    results as a JSON object; `deal` names the deal in it. What the players
+    write, such as `print` and `ic`, goes on the screen only with -vv, each
+    line after the NAME of its player.
     """
 
     if options.deal is None:
         raise ValueError(f"No deal in the options of deal {deal}")
     games = list()
-    with MatchRunner(paths, options, slot) as runner:
+    with MatchRunner(paths, options, slot, labels=pair) as runner:
         manager = GameManager(runner)
         for round_number, first in product(range(options.rounds), (0, 1)):
             status = manager.play_game(options.deal, first)
@@ -144,6 +150,8 @@ def play_match(
     return {
         "deal": deal,
         "players": list(pair),
+        # When the match ended, in local time, with its offset from UTC
+        "played": datetime.now().astimezone().isoformat(timespec="seconds"),
         "games": games,
         "move_times": move_times,
     }
@@ -153,6 +161,7 @@ def play_matches(
     pairs: Iterable[tuple[str, str]],
     deal_dirs: Iterable[Path],
     paths: dict[str, Path],
+    options: Options,
     jobs: int,
     rounds: int | None = None,
     save: bool = True,
@@ -160,7 +169,9 @@ def play_matches(
     """Plays each pair of players on each deal; returns the results.
 
     The players are known by their NAMEs, and `paths` gives the `player.py`
-    of each. Runs `jobs` matches in parallel, each on its own CPUs. With
+    of each. The options of the games are `options`, with those of each
+    deal (see `load_deal`). Runs `jobs` matches in parallel, each on its own
+    CPUs. With
     `save`, the results of a match go in the directory of its deal, in
     `A - B.json`, A and B being the NAMEs of the players, and the matches
     already there are skipped. `rounds`, if given, replaces the rounds in the
@@ -170,13 +181,13 @@ def play_matches(
     pairs = [tuple(sorted(pair)) for pair in pairs]
     matches = list()
     for deal_dir in deal_dirs:
-        options = Options.load(deal_dir / DEAL_FILE)
+        deal_options = load_deal(deal_dir, options)
         if rounds is not None:
-            options = replace(options, rounds=rounds)
+            deal_options = replace(deal_options, rounds=rounds)
         for pair in pairs:
             path = deal_dir / f"{pair[0]} - {pair[1]}.json"
             if not (save and path.exists()):
-                matches.append((pair, options, deal_dir.name, path))
+                matches.append((pair, deal_options, deal_dir.name, path))
     logger.info("%d matches to play, %d at a time", len(matches), jobs)
 
     def play_one(slot: int, match: tuple) -> dict:
@@ -187,7 +198,7 @@ def play_matches(
             partial = path.with_suffix(".partial")
             partial.write_text(to_json(result), encoding="utf-8")
             partial.rename(path)
-        logger.info("Deal %s: %s vs %s, done", deal, *pair)
+        logger.info("Deal %s: %s vs. %s, done", deal, *pair)
         return result
 
     with Slots(jobs) as slots:

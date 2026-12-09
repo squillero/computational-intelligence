@@ -71,6 +71,10 @@ class AgentHost:
     It also pins the process to the CPUs it is given (its CPU affinity), and
     sizes the thread pools of numerical libraries to match.
 
+    With an `output`, all that the process writes on the standard output and
+    error, such as `print` and `ic`, even from compiled code, goes in that
+    pipe instead of on the screen.
+
     Parameters
     ----------
     path : Path
@@ -81,6 +85,9 @@ class AgentHost:
         The memory the process may allocate, in GiB; no limit if `None`.
     cpus : list[int] | None
         The CPUs the process may run on; no limit if `None`.
+    output : Connection | None
+        The write end of the pipe of the output of the process; on the screen
+        if `None`.
     """
 
     def __init__(
@@ -89,11 +96,13 @@ class AgentHost:
         connection: Connection,
         memory_limit: float | None = None,
         cpus: list[int] | None = None,
+        output: Connection | None = None,
     ) -> None:
         self._path = path
         self._connection = connection
         self._memory_limit = memory_limit
         self._cpus = cpus
+        self._output = output
         self._player: Player | None = None
 
     @staticmethod
@@ -102,12 +111,15 @@ class AgentHost:
         connection: Connection,
         memory_limit: float | None,
         cpus: list[int] | None,
+        output: Connection | None = None,
     ) -> None:
         """Runs an AgentHost; the entry point of the process."""
-        AgentHost(path, connection, memory_limit, cpus).serve()
+        AgentHost(path, connection, memory_limit, cpus, output).serve()
 
     def serve(self) -> None:
         """Loads the player, then answers requests until it receives `None`."""
+        if self._output is not None:
+            _redirect_output(self._output)
         if sys.platform == "linux":
             if self._memory_limit is not None:
                 _limit_memory(self._memory_limit)
@@ -189,6 +201,23 @@ class AgentHost:
                     error=f"can't send the result: {problem!r}",
                 )
             )
+
+
+def _redirect_output(output: Connection) -> None:
+    """Sends the standard output and error of this process to `output`."""
+    # On the file descriptors, not only on `sys.stdout` and `sys.stderr`, so
+    # that the output of compiled code, and of the processes the player
+    # starts, goes in the log too
+    for stream, number in ((sys.stdout, 1), (sys.stderr, 2)):
+        if stream is not None:
+            stream.flush()
+        os.dup2(output.fileno(), number)
+    output.close()
+    # Each line written at once, so that a process killed for its time loses
+    # nothing
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None:
+            stream.reconfigure(line_buffering=True)
 
 
 def _limit_memory(limit_gib: float) -> None:

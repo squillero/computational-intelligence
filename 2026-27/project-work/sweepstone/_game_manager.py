@@ -84,8 +84,8 @@ class GameManager:
 
     Examples
     --------
-    >>> options = Options.load("sweepstone.json")
-    >>> deal = options.make_deal(random.Random(42))
+    >>> options = load_settings().options  # from sweepstone.json
+    >>> deal = replace(options, num_cards=20, discarded=4).make_deal(random.Random(42))
     >>> with MatchRunner(paths, options) as runner:
     ...     final_status = GameManager(runner).play_game(deal, first=0)
     """

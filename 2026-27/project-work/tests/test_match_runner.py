@@ -8,6 +8,7 @@
 The players are in `tests/players`.
 """
 
+import logging
 import os
 import random
 import sys
@@ -24,6 +25,7 @@ from sweepstone._match_runner import (
     max_parallel_matches,
 )
 from sweepstone._options import Options, Timeouts
+from sweepstone.player import Player, Status
 
 PLAYERS = Path(__file__).parent / "players"
 # Short limits, to keep the tests fast
@@ -82,6 +84,26 @@ def test_move_and_stats() -> None:
         [stats] = runner.stats[0]["play"]
         assert 0 <= stats.elapsed < TIMEOUTS.play
         assert stats.cpu_time >= 0
+
+
+@pytest.mark.parametrize("level", [logging.WARNING, logging.INFO, logging.DEBUG])
+def test_output_is_shown_only_with_vv(
+    level: int, capfd: pytest.CaptureFixture[str]
+) -> None:
+    logging.getLogger("sweepstone").setLevel(level)
+    assert check_submission(PLAYERS / "chatty.py", OPTIONS, label="chatty")
+    paths = (PLAYERS / "chatty.py", PLAYERS / "smallest.py")
+    with MatchRunner(paths, OPTIONS, labels=("Chatty", "Smallest")) as runner:
+        assert runner.request_move(make_status({3, 5}, {4, 6}), 0) == 3
+    shown = "".join(capfd.readouterr())
+    lines = ("loaded", "stdout 3", "stderr 3", "file descriptor 3", "unfinished")
+    if level > logging.DEBUG:
+        # Dropped, and never saved
+        assert "chatty:" not in shown
+    else:
+        assert "chatty> chatty: loaded\n" in shown
+        for line in lines:
+            assert f"Chatty> chatty: {line}\n" in shown
 
 
 @pytest.mark.parametrize("debug", [False, True])
@@ -282,3 +304,38 @@ def test_max_parallel_matches(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_choose_cpus_without_limit() -> None:
     assert _choose_cpus(0, None) is None
+
+
+def test_slow_loading_player_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "player.py"
+    path.write_text(
+        "import time\n" + (PLAYERS / "smallest.py").read_text() + "\ntime.sleep(60)\n",
+        encoding="utf-8",
+    )
+    options = Options(timeouts=Timeouts(load=0.5, game_start=1, play=0.3))
+    start = time.perf_counter()
+    with pytest.raises(RuntimeError, match="no reply after 0.5 s"):
+        check_submission(path, options)
+    assert time.perf_counter() - start < 5
+
+
+class _Valid(Player):
+    NAME = "Valid Name v2 (beta)"
+
+    def game_start(self, status: Status) -> None:
+        pass
+
+    def play(self, status: Status) -> int:
+        return min(status.hand)
+
+
+@pytest.mark.parametrize(
+    "name", ["", " Lead", "Trail ", "Dot.", "Bad/Name", "x" * 65, 42, None]
+)
+def test_invalid_names_are_rejected(name: object) -> None:
+    with pytest.raises(ValueError, match="Invalid NAME"):
+        type("Bad", (_Valid,), {"NAME": name})()
+
+
+def test_valid_name_is_accepted() -> None:
+    assert _Valid()._initialized_by_framework

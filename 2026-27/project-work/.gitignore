@@ -5,3 +5,5 @@
 
 # The deals and the results of the competition, made by sweepstone-cup.py
 /deals/
+# The configuration, written by sweepstone-cup.py init
+/sweepstone.json

@@ -8,11 +8,11 @@
 import hashlib
 import importlib.util
 import json
+import logging
 import re
 import shutil
 import sys
 from collections.abc import Callable
-from dataclasses import fields
 from pathlib import Path
 from types import ModuleType
 
@@ -22,9 +22,15 @@ import typer.main
 from typer.testing import CliRunner
 
 from sweepstone._competition import compute_ranking, rank
-from sweepstone._deals import find_deals, prepare_deal
+from sweepstone._deals import (
+    Settings,
+    find_deals,
+    load_deal,
+    load_settings,
+    prepare_deal,
+)
 from sweepstone._matches import GameResult
-from sweepstone._options import Deal, Options, Timeouts
+from sweepstone._options import Directories, Options, Timeouts
 from sweepstone._qualification import Qualification, qualifying_totals
 from sweepstone._signature import fingerprint, signature, tag
 
@@ -51,8 +57,12 @@ read_options = cup.read_options
 
 @pytest.fixture(autouse=True)
 def in_tmp_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Runs each test in an empty directory, without a `sweepstone.json`."""
+    """Runs each test in an empty directory, with an empty `sweepstone.json`.
+
+    The empty `sweepstone.json` gives the default directories and options.
+    """
     monkeypatch.chdir(tmp_path)
+    (tmp_path / "sweepstone.json").write_text("{}", encoding="utf-8")
     return tmp_path
 
 
@@ -60,17 +70,14 @@ def write_json(path: str | Path, data: object) -> None:
     Path(path).write_text(json.dumps(data), encoding="utf-8")
 
 
-PREPARE_DEAL = typer.main.get_command(cup.app).commands["prepare-deal"]
+COMMANDS = typer.main.get_command(cup.app)
 
 
-def parse_prepare_deal(*argv: str) -> dict[str, object]:
-    """The options of `prepare-deal`, as the command gets them."""
-    return PREPARE_DEAL.make_context("prepare-deal", list(argv)).params
-
-
-def options_from(*argv: str) -> Options:
-    params = parse_prepare_deal(*argv)
-    return read_options(params.pop("options_file"), **params)
+def flags_of(command: str) -> set[str]:
+    """The names of the options of a command of `sweepstone-cup.py`."""
+    params = COMMANDS.commands[command].params
+    options = [param for param in params if param.param_type_name == "option"]
+    return {flag for param in options for flag in param.opts + param.secondary_opts}
 
 
 def run(*argv: str) -> int:
@@ -83,154 +90,366 @@ def run(*argv: str) -> int:
 
 # The options of the command line
 
+# The size of the random deals, which prepare-deal requires
+SIZE = ("--num-cards", "10", "--discarded", "2")
+# The options of all the commands, after the command
+COMMON_FLAGS = {"-v", "--verbose", "--debug", "-q", "--quiet", "-c", "--configuration"}
+LIMIT_FLAGS = {
+    "--max-time-load",
+    "--max-time-game-start",
+    "--max-time-play",
+    "--max-memory",
+    "--max-cpu",
+}
 
-def test_every_option_has_a_flag() -> None:
-    flags = {flag for param in PREPARE_DEAL.params for flag in param.opts}
-    names = [f.name for f in fields(Options) if f.name != "timeouts"]
-    names += [f"timeout_{f.name}" for f in fields(Timeouts)]
-    for name in names:
-        assert f"--{name.replace('_', '-')}" in flags
+
+def test_only_v_q_and_c_are_short() -> None:
+    short = {opt for param in COMMANDS.params for opt in param.opts}
+    for command in COMMANDS.commands:
+        short |= flags_of(command)
+    short = {flag for flag in short if not flag.startswith("--")}
+    assert short == {"-v", "-q", "-c"}
 
 
-def test_rounds() -> None:
-    assert options_from().rounds == 1
-    assert options_from("-r", "3").rounds == 3
-    with pytest.raises(typer.BadParameter):
-        parse_prepare_deal("-r", "0")
+def output(*argv: str) -> str:
+    """Runs `sweepstone-cup.py` with the arguments `argv`; returns its output."""
+    return CliRunner().invoke(cup.app, list(argv)).output.rstrip()
+
+
+def test_h_is_help_everywhere() -> None:
+    assert run("-h") == run("--help") == 0
+    for command in COMMANDS.commands:
+        assert run(command, "--help") == run(command, "-h") == 0
+
+
+def test_help() -> None:
+    top = output("--help")
+    # The commands, how to get more help, and the options of all the commands
+    for text in (*COMMANDS.commands, "COMMAND --help", "--quiet", "--debug"):
+        assert text in top
+    # The repository on GitHub
+    assert "https://github.com/squillero/computational-intelligence/" in top
+    assert output("help") == output("-h") == top
+    assert output("help", "qualify") == output("qualify", "--help")
+    assert "--max-time-play" in output("help", "qualify")
+    assert run("help", "nope") == 2
+
+
+def test_common_options_are_those_of_each_command() -> None:
+    assert not COMMANDS.params
+    for command in set(COMMANDS.commands) - {"help"}:
+        assert COMMON_FLAGS <= flags_of(command)
+    # Not before the command
+    assert run("-v", "rank") == 2
+
+
+def test_options_of_each_command() -> None:
+    assert flags_of("prepare-deal") - COMMON_FLAGS == {
+        "--num-cards",
+        "--discarded",
+        "--rounds",
+        "--debug-mode",
+        "--no-debug-mode",
+        "--seed",
+    }
+    assert flags_of("qualify") - COMMON_FLAGS == LIMIT_FLAGS | {"--all", "--jobs"}
+    assert flags_of("play") - COMMON_FLAGS == LIMIT_FLAGS | {"--jobs"}
+    assert flags_of("rank") == COMMON_FLAGS
+
+
+@pytest.mark.parametrize(
+    ("default", "argv", "level"),
+    [
+        (None, [], logging.WARNING),
+        (None, ["-v"], logging.INFO),
+        (None, ["-vv"], logging.DEBUG),
+        (None, ["-vvv"], logging.DEBUG),
+        (None, ["--debug"], logging.DEBUG),
+        (None, ["--verbose", "--debug"], logging.DEBUG),
+        (None, ["-q"], logging.WARNING),
+        # The default of the configuration, in any case, unless -v or -q
+        ("info", [], logging.INFO),
+        ("Debug", [], logging.DEBUG),
+        ("DEBUG", ["-q"], logging.WARNING),
+        ("warning", ["-vv"], logging.DEBUG),
+    ],
+)
+def test_verbosity(default: str | None, argv: list[str], level: int) -> None:
+    if default is not None:
+        write_json("sweepstone.json", {"default_verbosity": default})
+    assert run("prepare-deal", *SIZE, "--seed", "1", *argv) == 0
+    assert logging.getLogger("sweepstone").level == level
+
+
+def test_quiet_excludes_verbose() -> None:
+    assert run("rank", "-q", "-v") == 2
+    assert run("rank", "-q", "--debug") == 2
+
+
+@pytest.mark.parametrize("level", ["LOUD", 1, ""])
+def test_invalid_verbosity_is_rejected(level: object) -> None:
+    write_json("sweepstone.json", {"default_verbosity": level})
+    with pytest.raises(ValueError, match="Invalid default_verbosity"):
+        load_settings()
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["-d", "pool", "rank"],
+        ["prepare-deal", *SIZE, "-r", "2"],
+        ["prepare-deal", *SIZE, "--deal", "deal.json"],
+        ["prepare-deal", *SIZE, "-o", "other.json"],
+        ["prepare-deal", *SIZE, "--max-time-play", "1"],
+        ["qualify", "-a"],
+        ["qualify", "-j", "2"],
+        ["qualify", "-g", "Greedor the Collector"],
+        ["qualify", "submissions"],
+        ["play", "-j", "2"],
+    ],
+)
+def test_old_options_are_gone(argv: list[str], tmp_path: Path) -> None:
+    assert run(*argv) == 2
+    assert not (tmp_path / "deals").exists()
+
+
+@pytest.mark.parametrize("argv", [[], ["--num-cards", "10"], ["--discarded", "2"]])
+def test_size_is_required(argv: list[str], tmp_path: Path) -> None:
+    assert run("prepare-deal", *argv) == 2
+    assert not (tmp_path / "deals").exists()
 
 
 def test_prepare_deal_adds_one_deal(tmp_path: Path) -> None:
     for _ in range(2):
-        assert run("prepare-deal", "--seed", "1") == 0
+        assert run("prepare-deal", *SIZE, "--seed", "1") == 0
     assert [d.name for d in find_deals(tmp_path / "deals")] == ["000", "001"]
-    # No option sets the number of deals
-    assert run("prepare-deal", "-n", "2") != 0
 
 
-def test_no_options_file_gives_defaults() -> None:
-    assert options_from() == Options()
+def test_deal_keeps_only_the_options_given(tmp_path: Path) -> None:
+    assert run("prepare-deal", *SIZE) == 0
+    assert run("prepare-deal", *SIZE, "--rounds", "3", "--no-debug-mode") == 0
+    first, second = find_deals(tmp_path / "deals")
+    assert json.loads((first / "deal.json").read_text()).keys() == {"deal"}
+    assert json.loads((second / "deal.json").read_text()).keys() == {
+        "deal",
+        "rounds",
+        "debug",
+    }
+    # The others come from the configuration
+    configuration = Options(rounds=2, debug=True, cpus=4)
+    first, second = (load_deal(d, configuration) for d in (first, second))
+    assert (first.rounds, first.debug, first.cpus) == (2, True, 4)
+    assert (second.rounds, second.debug, second.cpus) == (3, False, 4)
+    assert len(first.deal.cards) == 10
 
 
-def test_sweepstone_json_is_read_by_default() -> None:
-    write_json("sweepstone.json", {"num_cards": 20, "seed": 3})
-    assert options_from() == Options(num_cards=20, seed=3)
+def test_seed_from_configuration_or_command_line(tmp_path: Path) -> None:
+    write_json("sweepstone.json", {"seed": 5})
+    assert run("prepare-deal", *SIZE) == 0
+    assert run("prepare-deal", *SIZE, "--seed", "6") == 0
+    expected = prepare_deal(
+        Options(num_cards=10, discarded=2, seed=5), 1, tmp_path / "a"
+    )
+    expected += prepare_deal(
+        Options(num_cards=10, discarded=2, seed=6), 2, tmp_path / "b"
+    )
+    deals = [load_deal(d, Options()).deal for d in find_deals(tmp_path / "deals")]
+    # Deal 001 with seed 6, as the second deal of pool b
+    others = [load_deal(d, Options()).deal for d in (expected[0], expected[2])]
+    assert deals == others
 
 
-def test_other_options_file() -> None:
-    write_json("sweepstone.json", {"num_cards": 20})
-    write_json("other.json", {"debug": True})
-    # The other file replaces sweepstone.json
-    assert options_from("-o", "other.json") == Options(debug=True)
+def test_empty_sweepstone_json_gives_defaults() -> None:
+    assert load_settings() == Settings()
 
 
-def test_missing_options_file_is_an_error() -> None:
-    with pytest.raises(FileNotFoundError):
-        options_from("-o", "missing.json")
-
-
-def test_overrides() -> None:
+def test_sweepstone_json_is_read() -> None:
     write_json(
         "sweepstone.json",
-        {"num_cards": 20, "timeouts": {"play": 1}, "cpus": 2, "debug": True},
+        {
+            "directories": {"deals": "pool"},
+            "qualifier": "Smallest",
+            "default_rounds": 3,
+            "seed": 3,
+        },
     )
-    options = options_from(
-        "--discarded=4",
-        "--timeout-load=60",
-        "--memory-limit=none",
-        "--cpus=4",
-        "--no-debug",
+    # The directories left out keep their default
+    assert load_settings() == Settings(
+        Directories(deals=Path("pool")), "Smallest", Options(rounds=3, seed=3)
+    )
+
+
+@pytest.mark.parametrize(
+    ("data", "error"),
+    [
+        ({"num_cards": 20}, "num_cards in sweepstone.json: the size of each deal"),
+        ({"discarded": 2}, "discarded in sweepstone.json"),
+        ({"deal": DEAL}, "deal in sweepstone.json"),
+        ({"rounds": 2}, "use default_rounds"),
+        ({"default_rounds": 0}, "Invalid rounds"),
+        ({"qualifier": ""}, "Invalid qualifier"),
+        ({"cpus": 1}, "Unknown keys in sweepstone.json"),
+    ],
+)
+def test_invalid_sweepstone_json_is_rejected(data: dict, error: str) -> None:
+    write_json("sweepstone.json", data)
+    with pytest.raises(ValueError, match=error):
+        load_settings()
+    assert run("prepare-deal", *SIZE) == 1
+
+
+@pytest.mark.parametrize("step", ["prepare-deal", "qualify", "play", "rank"])
+def test_steps_need_sweepstone_json(step: str, tmp_path: Path) -> None:
+    (tmp_path / "sweepstone.json").unlink()
+    with pytest.raises(FileNotFoundError, match="run `sweepstone-cup.py init`"):
+        load_settings()
+    argv = SIZE if step == "prepare-deal" else ()
+    assert run(step, *argv) == 1
+    assert not (tmp_path / "deals").exists()
+
+
+def test_configuration_file(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError, match="sweepstone-cup.py init -c other.json"):
+        load_settings(Path("other.json"))
+    assert run("init", "--deals", "pool", "-c", "other.json") == 0
+    assert run("prepare-deal", *SIZE, "--configuration", "other.json") == 0
+    assert [d.name for d in find_deals(tmp_path / "pool")] == ["000"]
+    # sweepstone.json is left as it is
+    assert load_settings() == Settings()
+
+
+@pytest.mark.parametrize(
+    ("directories", "error"),
+    [
+        ({"pool": "deals"}, "Unknown keys in directories"),
+        ({"deals": ""}, "Invalid deals"),
+        ({"deals": 3}, "Invalid deals"),
+        ([], "Invalid directories"),
+    ],
+)
+def test_invalid_directories_are_rejected(directories: object, error: str) -> None:
+    write_json("sweepstone.json", {"directories": directories})
+    with pytest.raises((TypeError, ValueError), match=error):
+        load_settings()
+
+
+def test_options_of_the_command_line() -> None:
+    options = read_options(
+        Options(cpus=2),
+        num_cards=20,
+        discarded=4,
+        seed="none",
+        rounds=2,
+        debug=True,
+        max_time_load=60,
+        max_time_play=0.5,
+        max_memory="none",
+        max_cpu="4",
     )
     assert options == Options(
         num_cards=20,
         discarded=4,
-        timeouts=Timeouts(load=60, play=1),
+        seed=None,
+        rounds=2,
+        debug=True,
+        timeouts=Timeouts(load=60, play=0.5),
         memory_limit=None,
         cpus=4,
-        debug=False,
     )
+    # An option not given keeps the value of the configuration
+    assert read_options(Options(cpus=2)) == Options(cpus=2)
 
 
 @pytest.mark.parametrize(
-    ("argv", "expected"),
+    ("changes", "error"),
     [
-        (["--num-cards", "12"], Options(num_cards=12)),
-        (["--discarded", "0"], Options(discarded=0)),
-        (
-            ["--num-cards", "50", "--discarded", "20"],
-            Options(num_cards=50, discarded=20),
-        ),
-        (["--seed", "42"], Options(seed=42)),
-        (["--rounds", "2"], Options(rounds=2)),
-        (["--timeout-game-start=1.5"], Options(timeouts=Timeouts(game_start=1.5))),
-        (["--timeout-play=0.25"], Options(timeouts=Timeouts(play=0.25))),
-        (["--memory-limit=2.5"], Options(memory_limit=2.5)),
-        (["--cpus=none"], Options(cpus=None)),
-        (["--debug"], Options(debug=True)),
+        ({"num_cards": 13, "discarded": 10}, "Can't deal 3 cards"),
+        ({"num_cards": 20, "discarded": 19}, "Invalid discarded"),
+        ({"max_cpu": "1.5"}, "Invalid cpus"),
+        ({"max_cpu": "0"}, "Invalid cpus"),
+        ({"seed": "1.5"}, "Invalid seed"),
+        ({"max_time_play": 0}, "Invalid timeout play"),
     ],
 )
-def test_each_override(argv: list[str], expected: Options) -> None:
-    assert options_from(*argv) == expected
-
-
-def test_deal_file() -> None:
-    write_json("foo.json", DEAL)
-    assert options_from("--deal", "foo.json").deal == Deal.load("foo.json")
-
-
-def test_deal_file_replaces_the_deal_in_the_options() -> None:
-    write_json("sweepstone.json", {"deal": DEAL})
-    write_json("foo.json", OTHER_DEAL)
-    assert options_from("--deal", "foo.json").deal == Deal.load("foo.json")
-
-
-def test_random_deals_drop_the_deal_in_the_options() -> None:
-    write_json("sweepstone.json", {"deal": DEAL})
-    assert options_from("--deal", "-").deal is None
-    assert options_from("--deal", "-", "--num-cards", "20").num_cards == 20
-
-
-@pytest.mark.parametrize(
-    ("argv", "error"),
-    [
-        (["--deal", "foo.json", "--num-cards=12"], "there is a fixed deal"),
-        (["--num-cards", "13"], "Can't deal 3 cards"),
-        (["--num-cards", "20", "--discarded", "19"], "Invalid discarded"),
-        (["--cpus=1.5"], "Invalid cpus"),
-        (["--cpus=0"], "Invalid cpus"),
-        (["--seed=1.5"], "Invalid seed"),
-        (["--timeout-play=0"], "Invalid timeout play"),
-    ],
-)
-def test_invalid_overrides_are_rejected(argv: list[str], error: str) -> None:
-    write_json("foo.json", DEAL)
+def test_invalid_options_are_rejected(changes: dict, error: str) -> None:
     with pytest.raises(ValueError, match=error):
-        options_from(*argv)
-
-
-def test_sizes_with_a_deal_in_the_options_are_rejected() -> None:
-    write_json("sweepstone.json", {"deal": DEAL})
-    with pytest.raises(ValueError, match="there is a fixed deal"):
-        options_from("--discarded", "2")
+        read_options(Options(), **changes)
 
 
 # init
 
 
+def test_every_setting_has_an_init_flag() -> None:
+    assert flags_of("init") - COMMON_FLAGS == LIMIT_FLAGS | {
+        "--deals",
+        "--submissions",
+        "--qualifier",
+        "--default-verbosity",
+        "--seed",
+        "--default-rounds",
+        "--debug-mode",
+        "--no-debug-mode",
+    }
+
+
 def test_init_writes_the_default_options() -> None:
+    Path("sweepstone.json").unlink()
     assert run("init") == 0
     data = json.loads(Path("sweepstone.json").read_text(encoding="utf-8"))
-    # All the options, not only those that differ from the defaults
-    assert data.keys() == {f.name for f in fields(Options)} - {"deal"}
+    # All the directories and options, not only those that differ from the
+    # defaults, but for the size of the deals, given to prepare-deal
+    assert data["directories"] == {"deals": "deals", "submissions": "submissions"}
+    assert data["qualifier"] == GREEDOR_NAME
+    assert list(data) == [
+        "directories",
+        "qualifier",
+        "default_verbosity",
+        "seed",
+        "default_rounds",
+        "limits",
+        "debug",
+    ]
+    assert list(data["limits"]) == ["time", "memory", "cpu"]
     # The limits are written as floats, such as 30.0, not 30
-    assert all(isinstance(t, float) for t in data["timeouts"].values())
-    assert isinstance(data["memory_limit"], float)
-    assert Options.load("sweepstone.json") == Options(seed=42)
+    limits = data["limits"]
+    assert all(isinstance(t, float) for t in limits["time"].values())
+    assert isinstance(limits["memory"], float)
+    # The seed is random, drawn at each init, and then kept in the file
+    settings = load_settings()
+    assert isinstance(settings.options.seed, int)
+    assert settings == Settings(options=Options(seed=settings.options.seed))
+    Path("sweepstone.json").unlink()
+    assert run("init") == 0
+    assert load_settings().options.seed != settings.options.seed
+
+
+def test_init_writes_the_options_given() -> None:
+    Path("sweepstone.json").unlink()
+    argv = ["init", "--deals", "pool", "--submissions", "subs"]
+    argv += ["--qualifier", SMALLEST, "--seed", "none", "--default-rounds", "3"]
+    argv += ["--default-verbosity", "iNfO"]
+    argv += ["--debug-mode", "--max-time-play", "0.5", "--max-time-load", "60"]
+    argv += ["--max-time-game-start", "5", "--max-memory", "none", "--max-cpu", "2"]
+    assert run(*argv) == 0
+    assert load_settings() == Settings(
+        Directories(Path("pool"), Path("subs")),
+        SMALLEST,
+        Options(
+            seed=None,
+            rounds=3,
+            debug=True,
+            timeouts=Timeouts(load=60, game_start=5, play=0.5),
+            memory_limit=None,
+            cpus=2,
+        ),
+        "INFO",
+    )
 
 
 def test_init_keeps_an_existing_file() -> None:
-    write_json("sweepstone.json", {"num_cards": 20})
+    write_json("sweepstone.json", {"seed": 7})
     assert run("init") == 1
-    assert Options.load("sweepstone.json") == Options(num_cards=20)
+    assert load_settings().options == Options(seed=7)
 
 
 # prepare-deal
@@ -238,13 +457,13 @@ def test_init_keeps_an_existing_file() -> None:
 
 def test_prepare_writes_a_deal_in_each_directory(tmp_path: Path) -> None:
     options = Options(num_cards=30, discarded=6, seed=1, debug=True)
-    directories = prepare_deal(options, 3, tmp_path / "deals")
+    directories = prepare_deal(options, 3, tmp_path / "deals", rounds=2)
     assert [d.name for d in directories] == ["000", "001", "002"]
     deals = list()
     for directory in directories:
-        deal_options = Options.load(directory / "deal.json")
-        # The options of the games are kept, with the deal
-        assert deal_options.debug is True
+        deal_options = load_deal(directory, Options())
+        # The rounds given are kept, with the deal; not the other options
+        assert (deal_options.rounds, deal_options.debug) == (2, False)
         deals.append(deal_options.deal)
     assert len(set(deals)) == 3
 
@@ -255,7 +474,7 @@ def test_prepare_with_a_seed_makes_the_same_pool(tmp_path: Path) -> None:
         deals_dir = tmp_path / name
         prepare_deal(Options(num_cards=10, discarded=2, seed=1), 2, deals_dir)
         prepare_deal(Options(num_cards=100, discarded=50, seed=1), 2, deals_dir)
-        pools.append([Options.load(d / "deal.json") for d in find_deals(deals_dir)])
+        pools.append([load_deal(d, Options()) for d in find_deals(deals_dir)])
     assert pools[0] == pools[1]
     # Each deal has its own draw, also with the same seed and sizes
     assert len({options.deal for options in pools[0]}) == 4
@@ -267,10 +486,10 @@ def test_prepare_adds_deals_to_the_pool(tmp_path: Path) -> None:
     second = prepare_deal(Options(num_cards=20, discarded=4), 9, deals_dir)
     assert [d.name for d in first] == ["000", "001"]
     assert [d.name for d in second] == [f"{n:03d}" for n in range(2, 11)]
-    deals = [Options.load(d / "deal.json").deal for d in find_deals(deals_dir)]
+    deals = [load_deal(d, Options()).deal for d in find_deals(deals_dir)]
     assert [len(deal.cards) for deal in deals] == [10] * 2 + [20] * 9
     # The deals already there are left as they are
-    assert Options.load(first[0] / "deal.json").deal == deals[0]
+    assert load_deal(first[0], Options()).deal == deals[0]
 
 
 def test_deals_are_in_numeric_order(tmp_path: Path) -> None:
@@ -382,8 +601,6 @@ def make_submissions(tmp_path: Path) -> Path:
         ("alpha", PROJECT / "tests/players/smallest.py"),
         ("beta", PROJECT / "tests/players/idle.py"),
         ("delta", PROJECT / "tests/players/no_super.py"),
-        # A copy of Greedor, with its NAME
-        ("epsilon", PROJECT / "submissions/squillero/player.py"),
     ]:
         (submissions / handle).mkdir(parents=True)
         shutil.copy(source, submissions / handle / "player.py")
@@ -420,19 +637,14 @@ GREEDOR_NAME, SMALLEST, IDLE = "Greedor the Collector", "Smallest", "Idle Foreve
 def test_whole_competition(tmp_path: Path) -> None:
     submissions = make_submissions(tmp_path)
     deals = tmp_path / "deals"
+    write_json("sweepstone.json", {"limits": {"time": {"play": 0.3, "game_start": 1}}})
     for _ in range(2):
-        assert (
-            run(
-                *["prepare-deal", "-r", "2", "--seed", "1", "--num-cards", "16"],
-                *["--discarded", "4"],
-                *["--timeout-play", "0.3", "--timeout-game-start", "1"],
-            )
-            == 0
-        )
+        argv = ["--rounds", "2", "--seed", "1", "--num-cards", "16", "--discarded", "4"]
+        assert run("prepare-deal", *argv) == 0
     # The competitors are not known yet
     assert run("play") == 1
 
-    assert run("qualify", "-j", "2") == 0
+    assert run("qualify", "--jobs", "2") == 0
     qualification = Qualification.load(deals)
     assert qualification.qualifier == GREEDOR_NAME
     assert qualification.deals == ["000", "001"]
@@ -443,14 +655,13 @@ def test_whole_competition(tmp_path: Path) -> None:
         SMALLEST: ["alpha", "alpha2"],
     }
     # Neither Smallest nor the idle player beats Greedor; delta can't be
-    # loaded; epsilon has the NAME of Greedor
+    # loaded
     assert qualification.competitors == []
     # The players excluded, by NAME; the submissions rejected, by handle
     assert set(qualification.excluded) == {SMALLEST, IDLE}
     assert "does not beat" in qualification.excluded[SMALLEST]
-    assert set(qualification.rejected) == {"delta", "epsilon"}
+    assert set(qualification.rejected) == {"delta"}
     assert "not initialized" in qualification.rejected["delta"]
-    assert "NAME is the one of the player to beat" in qualification.rejected["epsilon"]
     assert set(qualification.qualification) == {SMALLEST, IDLE}
     # The code of every submission is signed, even if it can't be loaded
     signatures = qualification.signatures
@@ -459,11 +670,9 @@ def test_whole_competition(tmp_path: Path) -> None:
         "alpha2",
         "beta",
         "delta",
-        "epsilon",
         "squillero",
     }
     assert signatures["alpha"] == signatures["alpha2"] != signatures["beta"]
-    assert signatures["epsilon"] == signatures["squillero"]
     # The qualification keeps no result in the deals
     assert sorted(p.name for p in (deals / "000").iterdir()) == ["deal.json"]
 
@@ -472,7 +681,7 @@ def test_whole_competition(tmp_path: Path) -> None:
     qualification = Qualification.load(deals)
     assert qualification.competitors == [GREEDOR_NAME, IDLE, SMALLEST]
     assert qualification.excluded == {}
-    assert set(qualification.rejected) == {"delta", "epsilon"}
+    assert set(qualification.rejected) == {"delta"}
     assert qualification.submissions_of(SMALLEST) == ["alpha", "alpha2"]
     # Greedor played against itself, and the two scores are in the totals
     assert set(qualification.qualification) == {GREEDOR_NAME, IDLE, SMALLEST}
@@ -483,7 +692,7 @@ def test_whole_competition(tmp_path: Path) -> None:
     assert run("qualify", "--all") == 0
     assert len(list(deals.glob("submissions-*.json"))) == 2
 
-    assert run("play", "-j", "2") == 0
+    assert run("play", "--jobs", "2") == 0
     for pair in (f"{IDLE} - {SMALLEST}", f"{GREEDOR_NAME} - {SMALLEST}"):
         result = json.loads((deals / f"000/{pair}.json").read_text())
         # Two rounds, each player moving first once in each, also against the
@@ -504,7 +713,10 @@ def test_whole_competition(tmp_path: Path) -> None:
     # A player whose code changed since the qualification can't play
     player = submissions / "alpha/player.py"
     player.write_text(player.read_text().replace('"Smallest"', '"Smallest v2"'))
-    assert run("prepare-deal", "--seed", "1", "--num-cards", "16") == 0
+    assert (
+        run("prepare-deal", "--seed", "1", "--num-cards", "16", "--discarded", "10")
+        == 0
+    )
     assert run("play") == 1
 
 
@@ -521,7 +733,10 @@ def test_same_name_with_different_code_is_renamed(tmp_path: Path) -> None:
     # alpha3 has a helper more: same NAME, different code
     (submissions / "alpha3/helper.py").write_text("X = 1\n")
     deals = tmp_path / "deals"
-    assert run("prepare-deal", "--seed", "1", "--num-cards", "16") == 0
+    assert (
+        run("prepare-deal", "--seed", "1", "--num-cards", "16", "--discarded", "10")
+        == 0
+    )
     assert run("qualify", "--all") == 0
 
     qualification = Qualification.load(deals)
@@ -537,8 +752,11 @@ def test_same_name_with_different_code_is_renamed(tmp_path: Path) -> None:
     }
     assert qualification.competitors == sorted(qualification.players)
     assert sorted(p.name for p in deals.iterdir()) == ["000", "submissions.json"]
-    # The renamed players play, and are ranked, under their new NAMEs
-    assert run("play") == 0
+    # The renamed players play, and are ranked, under their new NAMEs; with
+    # -vv, what the players write is shown after their NAME: Greedor calls ic()
+    result = CliRunner().invoke(cup.app, ["play", "--debug"])
+    assert result.exit_code == 0
+    assert f"{GREEDOR_NAME}> ic| " in result.output
     assert (deals / f"000/{min(team, other)} - {max(team, other)}.json").exists()
     assert set(rank(deals).points) == {GREEDOR_NAME, team, other}
 
@@ -602,43 +820,87 @@ def test_fingerprint_sees_the_code(
     assert {f for f in a.keys() | b.keys() if a.get(f) != b.get(f)} == files
 
 
+def test_fingerprint_of_code_that_does_not_parse(tmp_path: Path) -> None:
+    # Compared as text, without its blanks
+    for name, code in (
+        ("a", "def f(:\n  pass\n"),
+        ("b", "def f( :\n\tpass"),
+        ("c", "def g(:"),
+    ):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "broken.py").write_text(code)
+    a, b, c = (fingerprint(tmp_path / name) for name in "abc")
+    assert a == b != c
+
+
 def replace_in(path: Path, old: str, new: str) -> None:
     text = path.read_text()
     assert old in text
     path.write_text(text.replace(old, new))
 
 
-def test_qualify_checks_its_input_before_preparing_deals(tmp_path: Path) -> None:
-    # Without the player to beat
-    assert run("qualify") == 1
+def test_qualify_checks_its_input(tmp_path: Path) -> None:
+    submissions = tmp_path / "submissions"
     # Without the directory of the submissions
+    assert run("qualify") == 1
+    # Without deals
+    (submissions / "alpha").mkdir(parents=True)
+    shutil.copy(PROJECT / "tests/players/smallest.py", submissions / "alpha")
+    assert run("qualify") == 1
+    # Without the player to beat
+    assert run("prepare-deal", *SIZE, "--seed", "1") == 0
+    assert run("qualify") == 1
+    # With the player to beat, but not in the given directory
+    for handle in ("squillero", "epsilon"):
+        (submissions / handle).mkdir()
+        shutil.copy(PROJECT / "submissions/squillero/player.py", submissions / handle)
+    write_json("sweepstone.json", {"directories": {"submissions": "nowhere"}})
+    assert run("qualify") == 1
+    # With two players with the NAME of the player to beat
+    write_json("sweepstone.json", {})
+    assert run("qualify") == 1
+    # With another player to beat, which is not there
+    write_json("sweepstone.json", {"qualifier": "Nobody"})
+    assert run("qualify") == 1
+    # No run wrote the list of competitors
+    assert not (tmp_path / "deals/submissions.json").exists()
+
+
+def test_qualify_with_only_the_player_to_beat(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     (tmp_path / "submissions/squillero").mkdir(parents=True)
     shutil.copy(
         PROJECT / "submissions/squillero/player.py", tmp_path / "submissions/squillero"
     )
-    assert run("qualify", "nowhere") == 1
-    # Neither run left deals behind
-    assert not (tmp_path / "deals").exists()
+    assert run("prepare-deal", *SIZE, "--seed", "1") == 0
+    with caplog.at_level(logging.WARNING, logger="sweepstone"):
+        assert run("qualify") == 0
+    assert "No submissions in" in caplog.text
+    qualification = Qualification.load(tmp_path / "deals")
+    assert qualification.competitors == []
+    # So, there is nothing to rank
+    assert run("rank") == 1
+
+
+def test_qualifier_is_found_by_name(tmp_path: Path) -> None:
+    make_submissions(tmp_path)
+    assert run("prepare-deal", "--num-cards", "6", "--discarded", "2") == 0
+    # Smallest is a team, alpha and alpha2: it can't be the player to beat
+    write_json("sweepstone.json", {"qualifier": SMALLEST})
+    assert run("qualify") == 1
+    write_json("sweepstone.json", {"qualifier": IDLE})
+    assert run("qualify") == 0
+    qualification = Qualification.load(tmp_path / "deals")
+    assert qualification.qualifier == IDLE
+    assert qualification.players[IDLE] == ["beta"]
+    assert set(qualification.qualification) == {GREEDOR_NAME, SMALLEST}
 
 
 @pytest.mark.parametrize("step", ["play", "rank"])
 def test_invalid_competitors_file_is_reported(tmp_path: Path, step: str) -> None:
-    assert run("prepare-deal", "--seed", "1") == 0
+    assert run("prepare-deal", *SIZE, "--seed", "1") == 0
     write_json(tmp_path / "deals/submissions.json", {"qualifier": "x"})
     with pytest.raises(ValueError, match="missing competitors.*run qualify again"):
         Qualification.load(tmp_path / "deals")
     assert run(step) == 1
-
-
-def test_qualify_prepares_the_qualifying_deals(tmp_path: Path) -> None:
-    (tmp_path / "submissions/squillero").mkdir(parents=True)
-    shutil.copy(
-        PROJECT / "submissions/squillero/player.py", tmp_path / "submissions/squillero"
-    )
-    write_json("sweepstone.json", {"num_cards": 10, "discarded": 2, "seed": 1})
-    assert run("qualify") == 0
-    deal_dirs = find_deals(tmp_path / "deals")
-    assert [d.name for d in deal_dirs] == ["000", "001", "002", "003", "004"]
-    # The deals follow sweepstone.json
-    assert len(Options.load(deal_dirs[0] / "deal.json").deal.cards) == 10
-    assert Qualification.load(tmp_path / "deals").deals == [d.name for d in deal_dirs]

@@ -86,16 +86,16 @@ The value of each card is in `status.deck`. Everything else in the package is th
 
 ## Running the Competition
 
-From the `project-work` directory, `uv run sweepstone-cup.py` runs the competition in four steps, after `sweepstone-cup.py init`, which writes `sweepstone.json` with all the options of the games, the defaults and seed 42 (see [`sweepstone.json`](#sweepstonejson-the-options-of-the-games)), ready to edit; it stops with an error if `sweepstone.json` already exists:
+From the `project-work` directory, `uv run sweepstone-cup.py` runs the competition in four steps. Each step reads the configuration, [`sweepstone.json`](#sweepstonejson-the-configuration) in the current directory, or the file given with `-c`, with the directories of the competition, the player to beat, and the options of the games, and refuses to run without it. `sweepstone-cup.py init` writes it, with all the defaults and a random seed, drawn anew at each `init` but then fixed in the file, ready to edit; it stops with an error if the file already exists:
 
-1. `sweepstone-cup.py prepare-deal` adds a deal to the pool: it creates a directory in `deals/` (creating `deals/` itself if needed) with a `deal.json` that holds the deal and its options of the games. The deals are numbered `000`, `001`, …, after those already in `deals/`, which are left as they are. The pool is made by running `prepare-deal` once for each deal: with the same options, each run adds a different deal of the same size; with different options, deals of different sizes.
-2. `sweepstone-cup.py qualify` plays each submission against squillero's player (i.e., *Greedor the Collector*) on the first 5 deals, prints who can run and who can't, and writes `deals/submissions.json` (see [below](#dealssubmissionsjson-the-players)). A submission is the directory `submissions/<github-handle>`, and its player is known by its `NAME`: the submissions with the same `NAME` and the same code (see [below](#dealssubmissionsjson-the-players)) are one player, the player of a team. If the code of the submissions with the same `NAME` differs, each group with the same code becomes a player of its own, named after the tag of its code, such as `Chaos Monkey (conflict_0x5B7E1468)` (see [submission.md](submission.md#teams)). A submission that can't be loaded, or whose player has the `NAME` of *Greedor the Collector*, is rejected. If there are no deals yet, `qualify` first prepares the 5 qualifying deals, as `prepare-deal` does with the options in `sweepstone.json`. Each run of `qualify` plays all the submissions again, from scratch, and keeps none of the qualifying matches: only the previous `submissions.json` is kept, renamed with the date and time, as `deals/submissions-YYYYMMDD-HHMMSS.json`.
+1. `sweepstone-cup.py prepare-deal` adds a deal to the pool: it creates a directory in `deals/` (creating `deals/` itself if needed) with a `deal.json` that holds the deal. The size of the deal has no default: give the number of cards and of discarded cards, with `--num-cards` and `--discarded`. The deals are numbered `000`, `001`, …, after those already in `deals/`, which are left as they are. The pool is made by running `prepare-deal` once for each deal: with the same size, each run adds a different deal of that size.
+2. `sweepstone-cup.py qualify` plays each submission against the player to beat, *Greedor the Collector* by default, on the first 5 deals, prints who can run and who can't, and writes `deals/submissions.json` (see [below](#dealssubmissionsjson-the-players)). A submission is the directory `submissions/<github-handle>`, and its player is known by its `NAME`: the submissions with the same `NAME` and the same code (see [below](#dealssubmissionsjson-the-players)) are one player, the player of a team. If the code of the submissions with the same `NAME` differs, each group with the same code becomes a player of its own, named after the tag of its code, such as `Chaos Monkey (conflict_0x5B7E1468)` (see [submission.md](submission.md#teams)). The player to beat is the only submission whose player has the `NAME` given as `qualifier` in the configuration: if no submission has it, or more than one, `qualify` stops. A submission that can't be loaded is rejected. `qualify` needs the deals: if there are none, it stops, and `prepare-deal` must run first. Each run of `qualify` plays all the submissions again, from scratch, and keeps none of the qualifying matches: only the previous `submissions.json` is kept, renamed with the date and time, as `deals/submissions-YYYYMMDD-HHMMSS.json`.
 3. `sweepstone-cup.py play` plays, on each deal, all the matches between the competitors. The results of each match go in the directory of the deal, in `A - B.json`, where `A` and `B` are the `NAME`s of the two players in alphabetical order (such as `Chaos Monkey - Sequential Hammer.json`); the file holds all the games, two for each round, A moving first and B moving first. If the code of a competitor changed after `qualify`, `play` stops: run `qualify` again.
-4. `sweepstone-cup.py rank` reads the results of the competitors and prints the ranking, following the rules of [tournament.md](tournament.md#scoring-the-project-work).
+4. `sweepstone-cup.py rank` reads the results of the competitors and prints the ranking, following the rules of [tournament.md](tournament.md#scoring-the-project-work). Its title has the day of the most recent result it uses, from the time `play` wrote in it.
 
-`qualify` must run before `play`, and `play` before `rank`; `prepare-deal` can run any time before `play`, as many times as needed. In `qualify` and `play`, the matches run in parallel, each on its own CPUs. `play` skips the matches whose results already exist: after an interruption, run it again to go on. All the files are JSON: see [The JSON Files](#the-json-files) for what each holds.
+`qualify` must run before `play`, and `play` before `rank`; `prepare-deal` can run any time before `play`, as many times as needed. In `qualify` and `play`, the matches run in parallel, each on its own CPUs. `play` skips the matches whose results already exist: after an interruption, run it again to go on. All the files are JSON: see [The JSON Files](#the-json-files) for what each holds. What the players write is shown only with `-vv` (see [below](#what-the-players-write)).
 
-For example, a pool of deals of several sizes, with the other options, such as `rounds` and `seed`, from `sweepstone.json`; `qualify` uses the first 5 deals, those of 100 cards:
+For example, a pool of 5 deals for each size, with the other options, such as the rounds and the seed, from the configuration; `qualify` uses the first 5 deals, those of 100 cards:
 
 ```sh
 uv run sweepstone-cup.py init
@@ -113,29 +113,11 @@ uv run sweepstone-cup.py rank
 
 ### The Options of `sweepstone-cup.py`
 
-The command line is `sweepstone-cup.py [-v] [-d DIR] STEP [OPTIONS]`: the options of all the steps come before the step, the others after it. The options of the games, in `prepare-deal`, override the keys of the same name in the options file (see [`sweepstone.json`](#sweepstonejson-the-options-of-the-games)). `sweepstone-cup.py --help` lists the steps, and `sweepstone-cup.py STEP --help` the options of a step.
+[sweepstone-cup.md](sweepstone-cup.md) lists the commands and all their options.
 
-| Option | Step | Content |
-| --- | --- | --- |
-| `-v`, `--verbose` | all | Logs every game. |
-| `-d DIR`, `--deals DIR` | all | The directory of the deals (default: `deals`). |
-| `-o FILE`, `--options FILE` | `prepare-deal` | The JSON file with the options of the games (default: `sweepstone.json`). |
-| `--num-cards N` | `prepare-deal` | Sets `num_cards`. |
-| `--discarded N` | `prepare-deal` | Sets `discarded`. |
-| `--deal FILE` | `prepare-deal` | Sets `deal`, read from a JSON file that holds only the deal, such as `{"player1": [1, 4, 6, 9], "player2": [2, 3, 7, 10], "unused": [5, 8]}`. |
-| `--deal -` | `prepare-deal` | Drops `deal`: random deals. |
-| `--seed N` | `prepare-deal` | Sets `seed`; `none` for no seed. |
-| `-r R`, `--rounds R` | `prepare-deal` | Sets `rounds`. |
-| `--timeout-load SECONDS` | `prepare-deal` | Sets `load` in `timeouts`. |
-| `--timeout-game-start SECONDS` | `prepare-deal` | Sets `game_start` in `timeouts`. |
-| `--timeout-play SECONDS` | `prepare-deal` | Sets `play` in `timeouts`. |
-| `--memory-limit GIB` | `prepare-deal` | Sets `memory_limit`; `none` for no limit. |
-| `--cpus N` | `prepare-deal` | Sets `cpus`; `none` for no limit. |
-| `--debug`, `--no-debug` | `prepare-deal` | Sets `debug`. |
-| `SUBMISSIONS` | `qualify` | The directory of the submissions (default: `submissions`). |
-| `-g FILE`, `--qualifier FILE` | `qualify` | The player to beat (default: `submissions/squillero/player.py`, *Greedor the Collector*). |
-| `-a`, `--all` | `qualify` | Lets all the submissions that can be loaded run, whatever their score, the player to beat included, which also plays the qualification against itself. |
-| `-j N`, `--jobs N` | `qualify`, `play` | The number of matches run in parallel (default: as many as the CPUs allow). |
+### What the Players Write
+
+`qualify` and `play` run each player in a process of its own. What the process writes on the standard output and error, such as `print`, `ic`, `logging`, and warnings, even from compiled code, is shown on the screen only with `-vv` or `--debug`, as in `uv run sweepstone-cup.py play -vv`, each line after the `NAME` of the player in its own color, such as `Greedor the Collector> ic| player.py:21 in game_start()`; while `qualify` loads a submission, after the name of its directory. Without `-vv`, or `default_verbosity` set to `DEBUG`, it is dropped, and it is never saved.
 
 ## The JSON Files
 
@@ -143,61 +125,59 @@ All the files of the competition are JSON: `init` and `prepare-deal` write some 
 
 | File | Written by | Read by | Content |
 | --- | --- | --- | --- |
-| `sweepstone.json` | `init`, or by hand | `prepare-deal`, and `qualify` if there are no deals | The global options of the games. |
-| a deal file | by hand | `prepare-deal --deal FILE` | A single deal. |
-| `deals/D/deal.json` | `prepare-deal` | `qualify`, `play` | A deal of the pool, with its options of the games. |
+| `sweepstone.json`, or the file given with `-c` | `init`, or by hand | every step but `init` | The configuration: the directories, the player to beat, and the options of the games. |
+| `deals/D/deal.json` | `prepare-deal` | `qualify`, `play` | A deal of the pool, with its rounds and debug mode, if given. |
 | `deals/submissions.json` | `qualify` | `play`, `rank` | The players, the competitors, and the qualification. |
 | `deals/submissions-YYYYMMDD-HHMMSS.json` | `qualify` | nobody | A previous `submissions.json`, kept as a backup. |
 | `deals/D/A - B.json` | `play` | `rank` | The results of the match between A and B on deal D. |
 
-### `sweepstone.json`: the Options of the Games
+### `sweepstone.json`: the Configuration
 
-`sweepstone.json`, in the current directory, holds the global options of the games. `prepare-deal` reads it, or the file given with `--options`, applies the options given on its command line, and copies the result into the [`deal.json`](#dealsddealjson-a-deal-of-the-pool) of each deal it makes: a later change to `sweepstone.json` does not affect the deals already in the pool. Without `sweepstone.json` and `--options`, `prepare-deal` uses the defaults, the same as in the `sweepstone.json` of `project-work` but without a seed.
+The configuration is `sweepstone.json`, in the current directory, or the file given with `-c`. It holds the directories of the competition, the player to beat, and the options of the games: every step but `init` reads it, and refuses to run without it. `qualify` and `play` play every deal with the options of the configuration as it is when they run, but for the rounds and the debug mode of a deal, if its [`deal.json`](#dealsddealjson-a-deal-of-the-pool) sets them; the limits given on their command line override those of the configuration for that run.
 
-`sweepstone-cup.py init` writes a `sweepstone.json` with all the keys, ready to edit: the defaults, but for `seed`, which is 42, so that the same runs of `prepare-deal` make the same pool. If `sweepstone.json` already exists, `init` stops with an error and leaves it as it is:
+`sweepstone-cup.py init` writes the configuration with all the keys, ready to edit: the defaults, but for `seed`, which is 42, so that the same runs of `prepare-deal` make the same pool, and the options given to `init` (see [sweepstone-cup.md](sweepstone-cup.md#init)). If the file already exists, `init` stops with an error and leaves it as it is:
 
 ```json
 {
-    "num_cards": 100,
-    "discarded": 10,
-    "seed": 42,
-    "rounds": 1,
-    "timeouts": {
-        "load": 30.0,
-        "game_start": 10.0,
-        "play": 2.0
+    "directories": {
+        "deals": "deals",
+        "submissions": "submissions"
     },
-    "memory_limit": 8.0,
-    "cpus": 1,
+    "qualifier": "Greedor the Collector",
+    "default_verbosity": "WARNING",
+    "seed": 2718281828,
+    "default_rounds": 1,
+    "limits": {
+        "time": {
+            "load": 30.0,
+            "game_start": 10.0,
+            "play": 2.0
+        },
+        "memory": 8.0,
+        "cpu": 1
+    },
     "debug": false
 }
 ```
 
-All the keys are optional; a key left out takes its default:
+All the keys are optional; a key left out takes its default, so an empty object, `{}`, gives all the defaults:
 
-- `num_cards`: $C$, the number of cards in the deck (default: 100).
-- `discarded`: the number of cards that are not dealt, $C - 2 c_p$ (default: 10). The others are dealt to the two players, so they must be an even number, at least 2.
-- `deal`: a fixed deal, used for all the games: the hand of the player that moves first (`player1`), the hand of the other player (`player2`), and the cards that are not dealt (`unused`). It must hold each card from $1$ to $C$ exactly once; as it sets the size of the deck, it can't be given with `num_cards` or `discarded`. Its format is that of a [deal file](#a-deal-file). Without `deal`, the default, the deals of the pool are random.
+- `directories`: the paths of the directories, relative to the current directory: the pool of `deals`, with the results of the matches (default: `deals`), and the `submissions`, one directory each (default: `submissions`).
+- `qualifier`: the `NAME` of the player to beat, which must be the player of one of the submissions, and of one only (default: `Greedor the Collector`, the player of `submissions/squillero`).
+- `default_verbosity`: the level of the messages on the screen when `sweepstone-cup.py` runs without `-q`, `-v`, or `-vv`: `WARNING`, only the warnings and the errors; `INFO`, as `-v`, also the progress; `DEBUG`, as `-vv` or `--debug`, also every game, and what the players write. The case is ignored (default: `WARNING`).
 - `seed`: the seed of the random deals; each deal is drawn from the seed and its number, so that the same runs of `prepare-deal` make the same pool. Without it, a warning says that the pool changes at each run.
-- `rounds`: the rounds each pair of players plays on each deal; in each round, each player moves first once (default: 1). The qualification always plays one round.
-- `timeouts`: the time limits, in seconds, of loading the player, `__init__` included (`load`), of `game_start`, and of each move (`play`) (default: as in the example).
-- `memory_limit`: the memory of each player, in GiB, or `null` for no limit (default: 8.0).
-- `cpus`: the number of CPUs of each player, or `null` for no limit (default: 1).
-- `debug`: with `true`, the players see the hidden cards in `discarded`, `opponent_hand`, and `opponent_captured` of their `Status` (default: `false`).
+- `default_rounds`: the rounds each pair of players plays on a deal, unless the deal sets its own; in each round, each player moves first once (default: 1). The qualification always plays one round.
+- `limits`: the limits of each player:
+  - `time`: the time limits, in seconds, of loading the player, `__init__` included (`load`), of `game_start`, and of each move (`play`) (default: as in the example).
+  - `memory`: the memory of each player, in GiB, or `null` for no limit (default: 8.0).
+  - `cpu`: the number of CPUs of each player, or `null` for no limit (default: 1).
+- `debug`: with `true`, the players see the hidden cards in `discarded`, `opponent_hand`, and `opponent_captured` of their `Status`, unless the deal sets its own debug mode (default: `false`).
 
-The memory and CPU limits are enforced only on Linux.
-
-### A Deal File
-
-The file given to `prepare-deal --deal FILE` holds only a deal: the three lists `player1`, `player2`, and `unused`, as the `deal` key of the options. For example, 10 cards, 2 of them discarded:
-
-```json
-{"player1": [1, 4, 6, 9], "player2": [2, 3, 7, 10], "unused": [5, 8]}
-```
+The size of the deals is not in the configuration, as each deal has its own: it is given to `prepare-deal`, with `--num-cards` and `--discarded`. The memory and CPU limits are enforced only on Linux.
 
 ### `deals/D/deal.json`: a Deal of the Pool
 
-Each run of `prepare-deal` writes one, for the deal it adds, in `deals/000/deal.json`, `deals/001/deal.json`, and so on. It holds the options of the games, as in `sweepstone.json`, with the deal itself in place of `num_cards`, `discarded`, and `seed`: all the games on the deal are played with these options, whatever `sweepstone.json` holds by then. It can be edited by hand, before `play`, to change the options of that deal only. For example, with 8 cards, 2 of them discarded:
+Each run of `prepare-deal` writes one, for the deal it adds, in `deals/000/deal.json`, `deals/001/deal.json`, and so on. It holds the `deal`: the hand of the player that moves first (`player1`), the hand of the other player (`player2`), and the cards that are not dealt (`unused`), each card from $1$ to $C$ exactly once. It also holds the `rounds` and the `debug` mode of the deal, but only if `prepare-deal` was given `--rounds` or `--debug-mode`; otherwise, those of the configuration apply. It can be edited by hand, before `play`, for example to add `rounds` to that deal only. For example, with 8 cards, 2 of them discarded, and 3 rounds:
 
 ```json
 {
@@ -206,26 +186,17 @@ Each run of `prepare-deal` writes one, for the deal it adds, in `deals/000/deal.
         "player2": [4, 5, 8],
         "unused": [3, 7]
     },
-    "rounds": 1,
-    "timeouts": {
-        "load": 30.0,
-        "game_start": 10.0,
-        "play": 2.0
-    },
-    "memory_limit": 8.0,
-    "cpus": 1,
-    "debug": false
+    "rounds": 3
 }
 ```
 
 ### `deals/submissions.json`: the Players
 
-The `deals/submissions.json` written by `qualify` is all that `play` and `rank` need. It holds the player to beat (`qualifier`, and its `qualifier_player`), the directory of the submissions, the qualifying deals, each player that can be loaded with its submissions (`players`), the signature of the code of each submission (`signatures`), the `NAME`s of the `competitors`, why each other player can't run (`excluded`), why each submission that is not a player isn't (`rejected`), and, for each player that played the `qualification`, its total score over the 10 games against *Greedor the Collector*, one round on each of the 5 deals, followed by Greedor's total in the same games. With `--all`, Greedor plays the qualification too, against itself, and is listed with its two totals. For example, with two students who chose the same `NAME` for different players:
+The `deals/submissions.json` written by `qualify` is all that `play` and `rank` need. It holds the `NAME` of the player to beat (`qualifier`), the directory of the submissions, the qualifying deals, each player that can be loaded with its submissions (`players`), the signature of the code of each submission (`signatures`), the `NAME`s of the `competitors`, why each other player can't run (`excluded`), why each submission that is not a player isn't (`rejected`), and, for each player that played the `qualification`, its total score over the 10 games against *Greedor the Collector*, one round on each of the 5 deals, followed by Greedor's total in the same games. With `--all`, Greedor plays the qualification too, against itself, and is listed with its two totals. For example, with two students who chose the same `NAME` for different players:
 
 ```json
 {
     "qualifier": "Greedor the Collector",
-    "qualifier_player": "submissions/squillero/player.py",
     "submissions": "submissions",
     "deals": ["000", "001", "002", "003", "004"],
     "players": {
@@ -265,6 +236,7 @@ Each run of `qualify` writes a new `submissions.json`, and keeps the previous on
 
 - `deal`: the name of the directory of the deal.
 - `players`: the `NAME`s of the two players, A and B.
+- `played`: when the match ended, in local time with its offset from UTC, such as `"2026-12-09T15:30:00+01:00"`.
 - `games`: the games of the match, two for each round, A moving first and B moving first. For each game, the `round` (from 0), the player that moved `first`, the `scores` of both players, the players that `forfeited` (an empty list if none did), and the `history`, all the cards played, by both players, in order, as in [`Status`](#the-status-class).
 - `move_times`: for each player, the time of its moves over the whole match, in seconds: their number (`count`), their sum (`total`), and the longest (`max`).
 
@@ -274,6 +246,7 @@ For example, one round on the deal above:
 {
     "deal": "000",
     "players": ["Chaos Monkey", "Greedor the Collector"],
+    "played": "2026-12-09T15:30:00+01:00",
     "games": [
         {
             "round": 0,

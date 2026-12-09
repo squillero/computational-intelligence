@@ -5,226 +5,213 @@
 
 """Runs the Sweepstone competition in four steps, as docs/tournament.md says.
 
-`init`, before them, writes the options file to edit.
+Each step reads the configuration, sweepstone.json or the file given with -c:
+the directories, the NAME of the player to beat, and the options of the
+games. `init`, before them, writes it, to edit.
 
 \b
-  init          writes sweepstone.json with all the default options of the
-                games and seed 42, if it does not exist yet
-  prepare-deal  adds a deal to the pool (deals/000/deal.json, then
-                deals/001/deal.json, ...); run it once for each deal, with
-                different options for deals of different sizes
-  qualify       plays each submission against Greedor on the first 5 deals, and
-                writes the players, their submissions, and the competitors
-                in deals/submissions.json; if there are no deals yet, it
-                prepares those 5 first
+  init          writes the configuration, with the defaults, a random seed,
+                and the options given, if it does not exist yet
+  prepare-deal  adds a deal of the size given to the pool (deals/000/deal.json,
+                then deals/001/deal.json, ...); run it once for each deal
+  qualify       plays each submission against the player to beat, Greedor by
+                default, on the first 5 deals, and writes the players, their
+                submissions, and the competitors in deals/submissions.json
   play          plays, on each deal, all the matches between the competitors,
                 and writes the results of each one in deals/D/A - B.json, A
                 and B being the NAMEs of the players
   rank          reads the results, and prints the ranking
+  help          shows the help, or that of a command, as --help
+
+-q shows only the warnings and the errors; -v also the progress; -vv, or
+--debug, also every game, and what the players write, such as print and ic,
+each line after the NAME of the player.
 
 `qualify` plays all the submissions again at each run, keeping the previous
 qualification renamed with the date and time; `play` skips the matches whose
 results already exist: run it again to go on after an interruption.
 """
 
-import logging
+import secrets
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import fields, replace
+from dataclasses import dataclass, replace
+from enum import StrEnum
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
+import typer.core
 
 from sweepstone._competition import play, rank
 from sweepstone._deals import (
-    DEFAULT_OPTIONS,
-    load_options,
+    DEFAULT_QUALIFIER,
+    DEFAULT_VERBOSITY,
+    SETTINGS_FILE,
+    VERBOSITIES,
+    Settings,
+    load_settings,
     prepare_deal,
+    save_settings,
     warn_if_random,
 )
 from sweepstone._logger import sweepstone_logger as logger
-from sweepstone._options import Deal, Options, Timeouts
-from sweepstone._qualification import (
-    DEFAULT_QUALIFIER,
-    DEFAULT_SUBMISSIONS,
-    qualify,
-)
-from sweepstone._signature import PLAYER_FILE
+from sweepstone._options import Directories, Options
+from sweepstone._qualification import qualify
 
-DEFAULT_DEALS = Path("deals")
-INIT_SEED = 42  # the seed init writes, so the pool is reproducible
+INIT_SEEDS = 2**32  # init draws its seed below it: random, but then fixed
+
+# The levels of the messages, from the fewest, as the choices of an option
+Verbosity = StrEnum("Verbosity", {level: level for level in VERBOSITIES})
+
+
+@dataclass(frozen=True)
+class CommonOptions:
+    """The options of all the commands: -q, -v, -vv or --debug, and -c."""
+
+    configuration: Path
+    # The level of the messages given with -q, -v, -vv or --debug, if any
+    verbosity: str | None
 
 
 # The command line
 
-app = typer.Typer(help=__doc__, add_completion=False, no_args_is_help=True)
-GAMES = "Options of the games (each one overrides the one in the options file)"
+HELP = "Runs the Sweepstone competition (see https://github.com/squillero/computational-intelligence/)"
+EPILOG = """\
+Run [bold]sweepstone-cup.py COMMAND --help[/] for the options of a command.
+
+All the commands take:
+  [bold]-c[/], [bold]--configuration[/] the configuration file, instead of sweepstone.json
+  [bold]-q[/], [bold]--quiet[/]         only the warnings and the errors
+  [bold]-v[/], [bold]--verbose[/]       also the progress
+  [bold]-vv[/], [bold]--debug[/]        also every game, and the output of the players
+                      (print, logging, ic, ...)
+"""
 
 
-@app.callback()
-def common_options(
-    ctx: typer.Context,
-    verbose: Annotated[
-        bool, typer.Option("-v", "--verbose", help="Log every game.")
-    ] = False,
-    deals: Annotated[
-        Path,
-        typer.Option(
-            "-d", "--deals", metavar="DIR", help="The directory of the deals."
-        ),
-    ] = DEFAULT_DEALS,
-) -> None:
-    """Sets the options of all the steps, which come before the step."""
-    if verbose:
-        logger.setLevel(logging.DEBUG)
-    ctx.obj = deals
+class _Group(typer.core.TyperGroup):
+    """The top level, whose help does not list -h and --help: no Options."""
+
+    # The option is of the click bundled in typer, which is private
+    def get_help_option(self, ctx: typer.Context) -> Any:
+        option = super().get_help_option(ctx)
+        if option is not None:
+            option.hidden = True
+        return option
 
 
-@app.command("init")
-def init_command() -> None:
-    """Writes sweepstone.json with all the default options, and a seed."""
-    with _errors_reported():
-        if DEFAULT_OPTIONS.exists():
-            raise FileExistsError(
-                f"{DEFAULT_OPTIONS} already exists: edit it, or delete it to "
-                "start again from the defaults"
-            )
-        Options(seed=INIT_SEED).save(DEFAULT_OPTIONS)
-        logger.info("Wrote the default options in %s", DEFAULT_OPTIONS)
+# -h, as --help, at the top level and, inherited, in each command
+app = typer.Typer(
+    cls=_Group,
+    help=HELP,
+    epilog=EPILOG,
+    rich_markup_mode="rich",
+    add_completion=False,
+    no_args_is_help=True,
+    context_settings={"help_option_names": ["-h", "--help"]},
+)
+GAMES = "Options of the games"
+LIMITS = "Limits of each player"
+COMMON = "Options of all the commands"
 
-
-@app.command("prepare-deal")
-def prepare_deal_command(
-    ctx: typer.Context,
-    options_file: Annotated[
-        Path | None,
-        typer.Option(
-            "-o",
-            "--options",
-            metavar="FILE",
-            show_default=str(DEFAULT_OPTIONS),
-            help="JSON file with the options of the games.",
-        ),
-    ] = None,
-    num_cards: Annotated[
-        int | None,
-        typer.Option(
-            metavar="N",
-            rich_help_panel=GAMES,
-            help="The cards in the deck of random deals.",
-        ),
-    ] = None,
-    discarded: Annotated[
-        int | None,
-        typer.Option(
-            metavar="N",
-            rich_help_panel=GAMES,
-            help="The cards of random deals that are not dealt.",
-        ),
-    ] = None,
-    deal: Annotated[
-        str | None,
-        typer.Option(
-            metavar="FILE",
-            rich_help_panel=GAMES,
-            help="JSON file with the deal of all the games, or - for random deals.",
-        ),
-    ] = None,
-    rounds: Annotated[
-        int | None,
-        typer.Option(
-            "-r",
-            "--rounds",
-            min=1,
-            metavar="R",
-            rich_help_panel=GAMES,
-            help=(
-                "The rounds each pair of players plays on each deal; in each "
-                "round, each player moves first once."
-            ),
-        ),
-    ] = None,
-    seed: Annotated[
-        str | None,
-        typer.Option(
-            metavar="N",
-            rich_help_panel=GAMES,
-            help="The seed of the random deals, or none for a different pool each run.",
-        ),
-    ] = None,
-    timeout_load: Annotated[
-        float | None,
-        typer.Option(
-            metavar="SECONDS",
-            rich_help_panel=GAMES,
-            help="The time to load a player, __init__ included.",
-        ),
-    ] = None,
-    timeout_game_start: Annotated[
-        float | None,
-        typer.Option(
-            metavar="SECONDS", rich_help_panel=GAMES, help="The time of game_start."
-        ),
-    ] = None,
-    timeout_play: Annotated[
-        float | None,
-        typer.Option(
-            metavar="SECONDS", rich_help_panel=GAMES, help="The time of each move."
-        ),
-    ] = None,
-    memory_limit: Annotated[
-        str | None,
-        typer.Option(
-            metavar="GIB",
-            rich_help_panel=GAMES,
-            help="The memory of each player, or none for no limit.",
-        ),
-    ] = None,
-    cpus: Annotated[
-        str | None,
-        typer.Option(
-            metavar="N",
-            rich_help_panel=GAMES,
-            help="The CPUs of each player, or none for no limit.",
-        ),
-    ] = None,
-    debug: Annotated[
-        bool | None,
-        typer.Option(
-            "--debug/--no-debug",
-            rich_help_panel=GAMES,
-            help="Show the players the hidden cards.",
-        ),
-    ] = None,
-) -> None:
-    """Adds a deal to the pool, with the options of the games."""
-    with _errors_reported():
-        options = read_options(
-            options_file,
-            num_cards=num_cards,
-            discarded=discarded,
-            deal=deal,
-            rounds=rounds,
-            seed=seed,
-            timeout_load=timeout_load,
-            timeout_game_start=timeout_game_start,
-            timeout_play=timeout_play,
-            memory_limit=memory_limit,
-            cpus=cpus,
-            debug=debug,
-        )
-        warn_if_random(options)
-        prepare_deal(options, 1, ctx.obj)
-
-
-# The number of matches in parallel, an option of qualify and play
+# The options of more than one command; only -v, -q and -c have a short name
+Verbose = Annotated[
+    int,
+    typer.Option(
+        "-v",
+        "--verbose",
+        count=True,
+        metavar="",
+        show_default=False,
+        rich_help_panel=COMMON,
+        help="Show the progress; -vv is --debug.",
+    ),
+]
+Debug = Annotated[
+    bool,
+    typer.Option(
+        "--debug",
+        metavar="",
+        rich_help_panel=COMMON,
+        help="Show the progress, every game, and what the players write.",
+    ),
+]
+Quiet = Annotated[
+    bool,
+    typer.Option(
+        "-q",
+        "--quiet",
+        metavar="",
+        rich_help_panel=COMMON,
+        help="Show only the warnings and the errors, whatever the configuration.",
+    ),
+]
+Configuration = Annotated[
+    Path,
+    typer.Option(
+        "-c",
+        "--configuration",
+        metavar="FILE",
+        rich_help_panel=COMMON,
+        help="The JSON file with the configuration.",
+    ),
+]
+Seed = Annotated[
+    str | None,
+    typer.Option(
+        metavar="N",
+        rich_help_panel=GAMES,
+        help="The seed of the random deals, or none for a different pool each run.",
+    ),
+]
+DebugMode = Annotated[
+    bool | None,
+    typer.Option(
+        "--debug-mode/--no-debug-mode",
+        rich_help_panel=GAMES,
+        help="Show the players the hidden cards.",
+    ),
+]
+MaxTimeLoad = Annotated[
+    float | None,
+    typer.Option(
+        metavar="SECONDS",
+        rich_help_panel=LIMITS,
+        help="The time to load a player, __init__ included.",
+    ),
+]
+MaxTimeGameStart = Annotated[
+    float | None,
+    typer.Option(
+        metavar="SECONDS", rich_help_panel=LIMITS, help="The time of game_start."
+    ),
+]
+MaxTimePlay = Annotated[
+    float | None,
+    typer.Option(
+        metavar="SECONDS", rich_help_panel=LIMITS, help="The time of each move."
+    ),
+]
+MaxMemory = Annotated[
+    str | None,
+    typer.Option(
+        metavar="GIB",
+        rich_help_panel=LIMITS,
+        help="The memory of each player, or none for no limit.",
+    ),
+]
+MaxCpu = Annotated[
+    str | None,
+    typer.Option(
+        metavar="N",
+        rich_help_panel=LIMITS,
+        help="The CPUs of each player, or none for no limit.",
+    ),
+]
 Jobs = Annotated[
     int | None,
     typer.Option(
-        "-j",
-        "--jobs",
         min=1,
         metavar="N",
         show_default="as many as the CPUs allow",
@@ -233,21 +220,164 @@ Jobs = Annotated[
 ]
 
 
+def common_options(
+    verbose: int, debug: bool, quiet: bool, configuration: Path
+) -> CommonOptions:
+    """Checks the options of all the commands, and sets the level of the messages.
+
+    -q is WARNING, -v INFO, -vv or --debug DEBUG; without them, the level is
+    `default_verbosity` of the configuration, set when `read_settings` reads
+    it.
+    """
+    if quiet and (verbose or debug):
+        raise typer.BadParameter("-q excludes -v, -vv and --debug", param_hint="-q")
+    verbosity = None
+    if debug:
+        verbosity = "DEBUG"
+    elif quiet or verbose:
+        verbosity = VERBOSITIES[min(verbose, len(VERBOSITIES) - 1)]
+    # Until the configuration is read
+    logger.setLevel(verbosity or DEFAULT_VERBOSITY)
+    return CommonOptions(configuration, verbosity)
+
+
+def read_settings(common: CommonOptions) -> Settings:
+    """Reads the configuration, and sets the level of the messages from it."""
+    settings = load_settings(common.configuration)
+    logger.setLevel(common.verbosity or settings.verbosity)
+    return settings
+
+
+@app.command("init")
+def init_command(
+    deals: Annotated[
+        Path | None,
+        typer.Option(
+            metavar="DIR",
+            show_default=str(Directories().deals),
+            help="The directory of the deals.",
+        ),
+    ] = None,
+    submissions: Annotated[
+        Path | None,
+        typer.Option(
+            metavar="DIR",
+            show_default=str(Directories().submissions),
+            help="The directory of the submissions.",
+        ),
+    ] = None,
+    qualifier: Annotated[
+        str | None,
+        typer.Option(
+            metavar="NAME",
+            show_default=DEFAULT_QUALIFIER,
+            help="The NAME of the player to beat, one of the submissions.",
+        ),
+    ] = None,
+    default_verbosity: Annotated[
+        Verbosity | None,
+        typer.Option(
+            case_sensitive=False,
+            show_default=DEFAULT_VERBOSITY,
+            help="The level of the messages without -q, -v, -vv or --debug.",
+        ),
+    ] = None,
+    seed: Seed = None,
+    default_rounds: Annotated[
+        int | None,
+        typer.Option(
+            min=1,
+            metavar="R",
+            show_default=str(Options().rounds),
+            rich_help_panel=GAMES,
+            help="The rounds of the deals prepared without --rounds.",
+        ),
+    ] = None,
+    debug_mode: DebugMode = None,
+    max_time_load: MaxTimeLoad = None,
+    max_time_game_start: MaxTimeGameStart = None,
+    max_time_play: MaxTimePlay = None,
+    max_memory: MaxMemory = None,
+    max_cpu: MaxCpu = None,
+    verbose: Verbose = 0,
+    debug: Debug = False,
+    quiet: Quiet = False,
+    configuration: Configuration = SETTINGS_FILE,
+) -> None:
+    """Writes the configuration: the defaults, a random seed, and the options given."""
+    common = common_options(verbose, debug, quiet, configuration)
+    with _errors_reported():
+        path = common.configuration
+        if path.exists():
+            raise FileExistsError(
+                f"{path} already exists: edit it, or delete it to start again "
+                "from the defaults"
+            )
+        options = read_options(
+            Options(seed=secrets.randbelow(INIT_SEEDS)),
+            seed=seed,
+            rounds=default_rounds,
+            debug=debug_mode,
+            max_time_load=max_time_load,
+            max_time_game_start=max_time_game_start,
+            max_time_play=max_time_play,
+            max_memory=max_memory,
+            max_cpu=max_cpu,
+        )
+        changes = {"deals": deals, "submissions": submissions}
+        changes = {name: value for name, value in changes.items() if value is not None}
+        directories = replace(Directories(), **changes)
+        qualifier = qualifier or DEFAULT_QUALIFIER
+        verbosity = default_verbosity or DEFAULT_VERBOSITY
+        save_settings(Settings(directories, qualifier, options, verbosity), path)
+        logger.info("Wrote the configuration in %s", path)
+
+
+@app.command("prepare-deal")
+def prepare_deal_command(
+    num_cards: Annotated[
+        int,
+        typer.Option(metavar="N", help="The number of cards in the deck."),
+    ],
+    discarded: Annotated[
+        int,
+        typer.Option(metavar="N", help="The number of cards that are not dealt."),
+    ],
+    rounds: Annotated[
+        int | None,
+        typer.Option(
+            min=1,
+            metavar="R",
+            show_default="default_rounds of the configuration",
+            help=(
+                "The rounds each pair of players plays on the deal; in each "
+                "round, each player moves first once."
+            ),
+        ),
+    ] = None,
+    debug_mode: DebugMode = None,
+    seed: Seed = None,
+    verbose: Verbose = 0,
+    debug: Debug = False,
+    quiet: Quiet = False,
+    configuration: Configuration = SETTINGS_FILE,
+) -> None:
+    """Adds a deal of the size given to the pool."""
+    common = common_options(verbose, debug, quiet, configuration)
+    with _errors_reported():
+        settings = read_settings(common)
+        options = read_options(
+            settings.options, num_cards=num_cards, discarded=discarded, seed=seed
+        )
+        warn_if_random(options)
+        prepare_deal(options, 1, settings.directories.deals, rounds, debug_mode)
+
+
 @app.command("qualify")
 def qualify_command(
-    ctx: typer.Context,
-    submissions: Annotated[
-        Path, typer.Argument(help="The directory of the submissions.")
-    ] = DEFAULT_SUBMISSIONS,
-    jobs: Jobs = None,
-    qualifier: Annotated[
-        Path,
-        typer.Option("-g", "--qualifier", metavar="FILE", help="The player to beat."),
-    ] = DEFAULT_SUBMISSIONS / DEFAULT_QUALIFIER / PLAYER_FILE,
     everyone: Annotated[
         bool,
         typer.Option(
-            "-a",
             "--all",
             help=(
                 "Let all the submissions that can be loaded run, whatever their "
@@ -256,26 +386,96 @@ def qualify_command(
             ),
         ),
     ] = False,
+    max_time_load: MaxTimeLoad = None,
+    max_time_game_start: MaxTimeGameStart = None,
+    max_time_play: MaxTimePlay = None,
+    max_memory: MaxMemory = None,
+    max_cpu: MaxCpu = None,
+    jobs: Jobs = None,
+    verbose: Verbose = 0,
+    debug: Debug = False,
+    quiet: Quiet = False,
+    configuration: Configuration = SETTINGS_FILE,
 ) -> None:
-    """Plays each submission against the qualifier, and lists who can run."""
+    """Plays each submission against the player to beat, and lists who can run."""
+    common = common_options(verbose, debug, quiet, configuration)
     _warn_if_not_linux()
     with _errors_reported():
-        qualify(submissions, ctx.obj, qualifier, jobs, everyone=everyone)
+        settings = read_settings(common)
+        options = read_options(
+            settings.options,
+            max_time_load=max_time_load,
+            max_time_game_start=max_time_game_start,
+            max_time_play=max_time_play,
+            max_memory=max_memory,
+            max_cpu=max_cpu,
+        )
+        qualify(settings.directories, settings.qualifier, options, jobs, everyone)
 
 
 @app.command("play")
-def play_command(ctx: typer.Context, jobs: Jobs = None) -> None:
+def play_command(
+    max_time_load: MaxTimeLoad = None,
+    max_time_game_start: MaxTimeGameStart = None,
+    max_time_play: MaxTimePlay = None,
+    max_memory: MaxMemory = None,
+    max_cpu: MaxCpu = None,
+    jobs: Jobs = None,
+    verbose: Verbose = 0,
+    debug: Debug = False,
+    quiet: Quiet = False,
+    configuration: Configuration = SETTINGS_FILE,
+) -> None:
     """Plays all the matches between the competitors."""
+    common = common_options(verbose, debug, quiet, configuration)
     _warn_if_not_linux()
     with _errors_reported():
-        play(ctx.obj, jobs)
+        settings = read_settings(common)
+        options = read_options(
+            settings.options,
+            max_time_load=max_time_load,
+            max_time_game_start=max_time_game_start,
+            max_time_play=max_time_play,
+            max_memory=max_memory,
+            max_cpu=max_cpu,
+        )
+        play(settings.directories.deals, options, jobs)
 
 
 @app.command("rank")
-def rank_command(ctx: typer.Context) -> None:
+def rank_command(
+    verbose: Verbose = 0,
+    debug: Debug = False,
+    quiet: Quiet = False,
+    configuration: Configuration = SETTINGS_FILE,
+) -> None:
     """Prints the ranking."""
+    common = common_options(verbose, debug, quiet, configuration)
     with _errors_reported():
-        rank(ctx.obj)
+        rank(read_settings(common).directories.deals)
+
+
+@app.command("help")
+def help_command(
+    ctx: typer.Context,
+    command: Annotated[
+        str | None,
+        typer.Argument(metavar="COMMAND", help="The command to explain."),
+    ] = None,
+) -> None:
+    """Shows this help (as --help)."""
+    group_ctx = ctx.parent
+    if command is None:
+        # The help of a typer command prints itself, with rich
+        group_ctx.get_help()
+        return
+    group = group_ctx.command
+    if (target := group.get_command(group_ctx, command)) is None:
+        commands = ", ".join(group.list_commands(group_ctx))
+        raise typer.BadParameter(
+            f"No command {command!r}: use one of {commands}", param_hint="COMMAND"
+        )
+    target.get_help(typer.Context(target, info_name=command, parent=group_ctx))
 
 
 def _warn_if_not_linux() -> None:
@@ -297,39 +497,42 @@ def _errors_reported() -> Iterator[None]:
         raise typer.Exit(code=1) from problem
 
 
-def read_options(path: Path | None = None, **given: object) -> Options:
-    """Reads the options file, then applies the options of the command line.
+def read_options(
+    options: Options,
+    *,
+    num_cards: int | None = None,
+    discarded: int | None = None,
+    seed: str | None = None,
+    rounds: int | None = None,
+    debug: bool | None = None,
+    max_time_load: float | None = None,
+    max_time_game_start: float | None = None,
+    max_time_play: float | None = None,
+    max_memory: str | None = None,
+    max_cpu: str | None = None,
+) -> Options:
+    """Applies the options of the command line to `options`.
 
-    `given` holds the options of the games of the command line, by name, such
-    as `num_cards` or `timeout_play`; `None` stands for an option not given.
-    `seed`, `memory_limit` and `cpus` are text, a number or `none`; `deal` is
-    the name of a JSON file, or `-` for random deals.
+    `None` stands for an option not given. `seed`, `max_memory` and
+    `max_cpu` are text: a number, or `none`.
     """
 
-    options = load_options(path)
-    given = {key: value for key, value in given.items() if value is not None}
     changes = {
-        key: given[key]
-        for key in ("num_cards", "discarded", "rounds", "debug")
-        if key in given
+        "num_cards": num_cards,
+        "discarded": discarded,
+        "rounds": rounds,
+        "debug": debug,
     }
-    for key in ("seed", "memory_limit", "cpus"):
-        if key in given:
-            changes[key] = _number_or_none(str(given[key]))
-    if "deal" in given:
-        changes["deal"] = None if given["deal"] == "-" else Deal.load(given["deal"])
-    if changes.get("deal", options.deal) is not None and (
-        "num_cards" in changes or "discarded" in changes
-    ):
-        raise ValueError(
-            "--num-cards and --discarded set the size of random deals, but there "
-            "is a fixed deal: add --deal - for random deals"
-        )
+    changes = {key: value for key, value in changes.items() if value is not None}
+    for key, text in (("seed", seed), ("memory_limit", max_memory), ("cpus", max_cpu)):
+        if text is not None:
+            changes[key] = _number_or_none(text)
     timeouts = {
-        timeout.name: given[f"timeout_{timeout.name}"]
-        for timeout in fields(Timeouts)
-        if f"timeout_{timeout.name}" in given
+        "load": max_time_load,
+        "game_start": max_time_game_start,
+        "play": max_time_play,
     }
+    timeouts = {key: value for key, value in timeouts.items() if value is not None}
     if timeouts:
         changes["timeouts"] = replace(options.timeouts, **timeouts)
     return replace(options, **changes)

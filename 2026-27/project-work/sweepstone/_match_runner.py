@@ -5,8 +5,10 @@
 
 """Runs the two players of a match, each in its own AgentHost process."""
 
+import logging
 import multiprocessing
 import os
+import threading
 from collections import defaultdict
 from dataclasses import dataclass
 from multiprocessing.connection import Connection
@@ -16,6 +18,7 @@ from typing import Any, Self
 
 from ._agent_host import AgentHost, Reply, Request
 from ._game_manager import GlobalStatus
+from ._logger import show_player_line
 from ._logger import sweepstone_logger as logger
 from ._options import Options
 from .player import Move, Status
@@ -33,6 +36,8 @@ class _Host:
 
     process: BaseProcess
     connection: Connection
+    # The thread that shows the output of the process, if any
+    relay: threading.Thread | None = None
 
 
 class MatchRunner:
@@ -64,6 +69,10 @@ class MatchRunner:
         opponent's hand and captured cards.
     slot : int
         The number of the match among those run in parallel, from 0.
+    labels : tuple[str, str] | None
+        With them, what each side's AgentHost writes, such as `ic` and
+        `print`, goes on the screen only with -vv, each line after the label
+        of its side; without them, it goes on the screen as it is.
 
     Attributes
     ----------
@@ -88,10 +97,12 @@ class MatchRunner:
         paths: tuple[Path, Path],
         options: Options | None = None,
         slot: int = 0,
+        labels: tuple[str, str] | None = None,
     ) -> None:
         self.paths = (Path(paths[0]), Path(paths[1]))
         self.options = Options() if options is None else options
         self.slot = slot
+        self.labels = (None, None) if labels is None else labels
         self.names = [path.parent.name for path in self.paths]
         self.stats = (defaultdict(list), defaultdict(list))
         self._hosts: list[_Host | None] = [None, None]
@@ -148,7 +159,12 @@ class MatchRunner:
         """Starts the AgentHost of a side; disables the side if it fails."""
         name = f"AgentHost-{side}"
         host, reply = _spawn(
-            self.paths[side], self.options, side=side, slot=self.slot, name=name
+            self.paths[side],
+            self.options,
+            side=side,
+            slot=self.slot,
+            name=name,
+            label=self.labels[side],
         )
         if reply is None or reply.error is not None:
             problem = "no reply" if reply is None else reply.error
@@ -201,12 +217,17 @@ class MatchRunner:
 
 
 def check_submission(
-    path: Path, options: Options | None = None, slot: int = 0
+    path: Path,
+    options: Options | None = None,
+    slot: int = 0,
+    label: str | None = None,
 ) -> tuple[str, str]:
     """Loads a submission in an AgentHost; returns the `NAME` and `AUTHOR`.
 
     The submission is loaded with the time, memory, and CPU limits of
     `options` (by default, `Options()`), on the CPUs of side 0 of `slot`.
+    With a `label`, what it writes goes on the screen only with -vv, each line
+    after the label.
 
     Raises
     ------
@@ -215,7 +236,9 @@ def check_submission(
     """
 
     options = Options() if options is None else options
-    host, reply = _spawn(path, options, side=0, slot=slot, name="AgentHost-check")
+    host, reply = _spawn(
+        path, options, side=0, slot=slot, name="AgentHost-check", label=label
+    )
     _kill(host)
     if reply is None:
         raise RuntimeError(f"no reply after {options.timeouts.load} s")
@@ -225,15 +248,22 @@ def check_submission(
 
 
 def _spawn(
-    path: Path, options: Options, *, side: int, slot: int, name: str
+    path: Path,
+    options: Options,
+    *,
+    side: int,
+    slot: int,
+    name: str,
+    label: str | None = None,
 ) -> tuple[_Host, Reply | None]:
     """Starts an AgentHost; returns it, with its first reply or `None`."""
     context = multiprocessing.get_context("spawn")
     connection, host_connection = context.Pipe()
+    reader, output = (None, None) if label is None else context.Pipe(duplex=False)
     cpus = _choose_cpus(side, options.cpus, slot)
     process = context.Process(
         target=AgentHost.run,
-        args=(path, host_connection, options.memory_limit, cpus),
+        args=(path, host_connection, options.memory_limit, cpus, output),
         name=name,
         daemon=True,
     )
@@ -241,6 +271,13 @@ def _spawn(
     # Without closing this copy, the MatchRunner can't tell when the AgentHost dies
     host_connection.close()
     host = _Host(process=process, connection=connection)
+    if label is not None:
+        # Likewise, the relay would never see the end of the output
+        output.close()
+        host.relay = threading.Thread(
+            target=_relay, args=(reader, label), name=f"{name}-relay", daemon=True
+        )
+        host.relay.start()
     reply = _receive(host, options.timeouts.load)
     return host, reply if isinstance(reply, Reply) else None
 
@@ -297,3 +334,34 @@ def _kill(host: _Host) -> None:
         host.process.kill()
     host.process.join()
     host.connection.close()
+    if host.relay is not None:
+        # The rest of the output; a process the player started may keep the
+        # pipe open, hence the timeout
+        host.relay.join(timeout=1)
+
+
+def _relay(reader: Connection, label: str) -> None:
+    """Shows the output of an AgentHost with -vv, after `label`; drops it if not."""
+    with reader:
+        pending = b""
+        while chunk := _read(reader):
+            *lines, pending = (pending + chunk).split(b"\n")
+            for line in lines:
+                _show(label, line)
+        if pending:
+            _show(label, pending)
+
+
+def _read(reader: Connection) -> bytes:
+    """Reads what is in the pipe, waiting for it; `b""` at its end."""
+    try:
+        return os.read(reader.fileno(), 2**16)
+    except OSError:
+        return b""
+
+
+def _show(label: str, raw: bytes) -> None:
+    """Shows a line of a player with -vv, after `label`."""
+    if logger.isEnabledFor(logging.DEBUG):
+        line = raw.decode("utf-8", errors="replace").removesuffix("\r")
+        show_player_line(label, line)

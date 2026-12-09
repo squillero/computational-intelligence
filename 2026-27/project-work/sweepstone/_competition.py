@@ -14,7 +14,7 @@ from pathlib import Path
 from rich.console import Console
 from rich.table import Table
 
-from sweepstone._deals import DEAL_FILE, find_deals
+from sweepstone._deals import find_deals
 from sweepstone._logger import sweepstone_logger as logger
 from sweepstone._match_runner import max_parallel_matches
 from sweepstone._matches import (
@@ -45,8 +45,10 @@ class Ranking:
     void_deals: set[str]  # the deals removed from the pool
 
 
-def play(deals_dir: Path, jobs: int | None = None) -> None:
+def play(deals_dir: Path, options: Options, jobs: int | None = None) -> None:
     """Plays all the matches between the competitors, on all the deals.
+
+    The options of the games are `options`, with those of each deal.
 
     The competitors are those of `submissions.json`, written by `qualify`,
     known by their NAMEs; it stops if the code of one of them changed after
@@ -64,8 +66,8 @@ def play(deals_dir: Path, jobs: int | None = None) -> None:
             "all the players run",
             len(paths),
         )
-    jobs = jobs or max_parallel_matches(Options.load(deal_dirs[0] / DEAL_FILE))
-    play_matches(combinations(sorted(paths), 2), deal_dirs, paths, jobs)
+    jobs = jobs or max_parallel_matches(options)
+    play_matches(combinations(sorted(paths), 2), deal_dirs, paths, options, jobs)
 
 
 def compute_ranking(players: Iterable[str], results: Iterable[GameResult]) -> Ranking:
@@ -100,6 +102,8 @@ def compute_ranking(players: Iterable[str], results: Iterable[GameResult]) -> Ra
 
 def rank(deals_dir: Path) -> Ranking:
     """Reads the results of the competitors, and ranks them.
+
+    The title of the ranking holds the day of the most recent result it uses.
 
     Raises
     ------
@@ -136,14 +140,20 @@ def rank(deals_dir: Path) -> Ranking:
             len(expected),
         )
     ranking = compute_ranking(sorted(players), games)
-    show_ranking(ranking, results, qualification)
+    # The day of the last result in the ranking
+    times = [results.played[match] for match in played]
+    day = max(times).date() if times else date.today()
+    show_ranking(ranking, results, qualification, day)
     return ranking
 
 
 def show_ranking(
-    ranking: Ranking, results: Results, qualification: Qualification
+    ranking: Ranking, results: Results, qualification: Qualification, day: date
 ) -> None:
-    """Prints the players left in the competition, sorted by points."""
+    """Prints the players left in the competition, sorted by points.
+
+    The title holds `day`, when the competition was played.
+    """
 
     for player in sorted(ranking.removed):
         deals = ", ".join(sorted(ranking.forfeits[player]))
@@ -154,8 +164,7 @@ def show_ranking(
         )
 
     # Such as "Wednesday, December 9 2026", without a leading zero on any OS
-    today = date.today()
-    title = f"Sweepstone Competition on {today:%A, %B} {today.day} {today.year}"
+    title = f"Sweepstone Competition on {day:%A, %B} {day.day} {day.year}"
     table = Table(title=title)
     for column in ("#", "Player", "Submission", "Points", "Games", "Forfeits"):
         table.add_column(
