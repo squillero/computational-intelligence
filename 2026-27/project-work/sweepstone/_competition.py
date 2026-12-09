@@ -7,6 +7,7 @@
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import date
 from itertools import combinations
 from pathlib import Path
 
@@ -152,7 +153,10 @@ def show_ranking(
             "Deals removed from the pool: %s", ", ".join(sorted(ranking.void_deals))
         )
 
-    table = Table(title="Sweepstone")
+    # Such as "Wednesday, December 9 2026", without a leading zero on any OS
+    today = date.today()
+    title = f"Sweepstone Competition on {today:%A, %B} {today.day} {today.year}"
+    table = Table(title=title)
     for column in ("#", "Player", "Submission", "Points", "Games", "Forfeits"):
         table.add_column(
             column, justify="left" if column in ("Player", "Submission") else "right"
