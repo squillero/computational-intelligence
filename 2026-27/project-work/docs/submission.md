@@ -115,7 +115,7 @@ uv run sweepstone-cup.py qualify
 > [!IMPORTANT]
 > The results of the matches are stored by the `NAME` of the players. Each new version of your player must have a new `NAME`, for example appending `v2`: otherwise, the results of an old version may be used instead.
 
-What your player writes, such as `print` and `ic`, is shown only with `-vv`, as in `uv run sweepstone-cup.py qualify -vv`, each line after its `NAME` (see [package.md](package.md#what-the-players-write)).
+What your player writes, such as `print` and `ic`, is shown only with `-vv`, as in `uv run sweepstone-cup.py qualify -vv`, each line after its `NAME` in brackets (see [package.md](package.md#what-the-players-write)).
 
 To see the hidden cards while debugging, set `"debug": true` in `sweepstone.json` (see [package.md](package.md#sweepstonejson-the-configuration)), and set it back to `false` when done.
 

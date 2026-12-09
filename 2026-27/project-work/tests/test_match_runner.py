@@ -101,9 +101,9 @@ def test_output_is_shown_only_with_vv(
         # Dropped, and never saved
         assert "chatty:" not in shown
     else:
-        assert "chatty> chatty: loaded\n" in shown
+        assert "[chatty] chatty: loaded\n" in shown
         for line in lines:
-            assert f"Chatty> chatty: {line}\n" in shown
+            assert f"[Chatty] chatty: {line}\n" in shown
 
 
 @pytest.mark.parametrize("debug", [False, True])

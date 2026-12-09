@@ -117,7 +117,7 @@ uv run sweepstone-cup.py rank
 
 ### What the Players Write
 
-`qualify` and `play` run each player in a process of its own. What the process writes on the standard output and error, such as `print`, `ic`, `logging`, and warnings, even from compiled code, is shown on the screen only with `-vv` or `--debug`, as in `uv run sweepstone-cup.py play -vv`, each line after the `NAME` of the player in its own color, such as `Greedor the Collector> ic| player.py:21 in game_start()`; while `qualify` loads a submission, after the name of its directory. Without `-vv`, or `default_verbosity` set to `DEBUG`, it is dropped, and it is never saved.
+`qualify` and `play` run each player in a process of its own. What the process writes on the standard output and error, such as `print`, `ic`, `logging`, and warnings, even from compiled code, is shown on the screen only with `-vv` or `--debug`, as in `uv run sweepstone-cup.py play -vv`, each line after the `NAME` of the player in brackets, in its own color, such as `[Greedor the Collector] ic| player.py:21 in game_start() at 14:12:14.683`; while `qualify` loads a submission, after the name of its directory. Without `-vv`, or `default_verbosity` set to `DEBUG`, it is dropped, and it is never saved.
 
 ## The JSON Files
 

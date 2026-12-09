@@ -756,7 +756,7 @@ def test_same_name_with_different_code_is_renamed(tmp_path: Path) -> None:
     # -vv, what the players write is shown after their NAME: Greedor calls ic()
     result = CliRunner().invoke(cup.app, ["play", "--debug"])
     assert result.exit_code == 0
-    assert f"{GREEDOR_NAME}> ic| " in result.output
+    assert f"[{GREEDOR_NAME}] ic| " in result.output
     assert (deals / f"000/{min(team, other)} - {max(team, other)}.json").exists()
     assert set(rank(deals).points) == {GREEDOR_NAME, team, other}
 

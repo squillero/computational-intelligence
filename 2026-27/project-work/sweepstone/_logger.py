@@ -11,7 +11,7 @@ import rich
 from rich.logging import RichHandler
 from rich.text import Text
 
-# The colors of the NAMEs before the lines of the players, bright enough for
+# The colors of the [NAME]s before the lines of the players, bright enough for
 # dark and light terminals; each player gets one from its NAME
 PLAYER_COLORS = (
     "bright_cyan",
@@ -39,9 +39,9 @@ def _make_logger(level: logging._Level | str) -> logging.Logger:
 
 
 def show_player_line(name: str, line: str) -> None:
-    """Prints a line written by a player, after its NAME in its color."""
+    """Prints a line written by a player, after `[NAME]` in its color."""
     color = PLAYER_COLORS[zlib.crc32(name.encode()) % len(PLAYER_COLORS)]
-    text = Text.assemble((name, f"bold {color}"), ("> ", color))
+    text = Text.assemble((f"[{name}]", f"bold {color}"), " ")
     text.append_text(Text.from_ansi(line))
     rich.get_console().print(text, soft_wrap=True, highlight=False)
 

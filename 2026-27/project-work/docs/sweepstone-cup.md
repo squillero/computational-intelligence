@@ -17,7 +17,7 @@ Every command but `init` reads the configuration, `sweepstone.json` or the file 
 - `rank` prints the ranking.
 - `help` shows the help, as `--help`, or, with the name of a command, that of the command.
 
-What the players write, such as `print` and `ic`, is shown only with `-vv`, each line after the `NAME` of the player (see [package.md](package.md#what-the-players-write)).
+What the players write, such as `print` and `ic`, is shown only with `-vv`, each line after the `NAME` of the player in brackets (see [package.md](package.md#what-the-players-write)).
 
 For example, a pool of 10 deals, of 10, 20, …, 100 cards, with 0, 4, …, 36 of them discarded, and the other options from the configuration; `qualify` uses the first 5:
 
