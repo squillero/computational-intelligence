@@ -753,10 +753,11 @@ def test_same_name_with_different_code_is_renamed(tmp_path: Path) -> None:
     assert qualification.competitors == sorted(qualification.players)
     assert sorted(p.name for p in deals.iterdir()) == ["000", "submissions.json"]
     # The renamed players play, and are ranked, under their new NAMEs; with
-    # -vv, what the players write is shown after their NAME: Greedor calls ic()
+    # -vv, what the players write is shown under their NAME: Greedor calls ic()
     result = CliRunner().invoke(cup.app, ["play", "--debug"])
     assert result.exit_code == 0
-    assert f"[{GREEDOR_NAME}] ic| " in result.output
+    assert f"{GREEDOR_NAME}'s output:" in result.output
+    assert "ic| " in result.output
     assert (deals / f"000/{min(team, other)} - {max(team, other)}.json").exists()
     assert set(rank(deals).points) == {GREEDOR_NAME, team, other}
 

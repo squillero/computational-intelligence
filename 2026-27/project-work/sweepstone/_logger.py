@@ -6,12 +6,13 @@
 
 import logging
 import zlib
+from collections.abc import Iterable
 
-import rich
+from rich.console import ConsoleRenderable
 from rich.logging import RichHandler
 from rich.text import Text
 
-# The colors of the [NAME]s before the lines of the players, bright enough for
+# The colors of the NAMEs above the lines of the players, bright enough for
 # dark and light terminals; each player gets one from its NAME
 PLAYER_COLORS = (
     "bright_cyan",
@@ -27,23 +28,47 @@ PLAYER_COLORS = (
 )
 
 
+class _Handler(RichHandler):
+    """A RichHandler that shows a record's `rich_text`, if it has one.
+
+    The text is shown as it is, without markup or highlighting: the lines of
+    the players keep their own colors, and their brackets.
+    """
+
+    def render_message(
+        self, record: logging.LogRecord, message: str
+    ) -> ConsoleRenderable:
+        text = getattr(record, "rich_text", None)
+        return text if text is not None else super().render_message(record, message)
+
+
 def _make_logger(level: logging._Level | str) -> logging.Logger:
     logging.basicConfig(
         level=level,
         format="%(message)s",
         datefmt="%X",
-        handlers=[RichHandler(rich_tracebacks=True, markup=True)],
+        handlers=[_Handler(rich_tracebacks=True, markup=True)],
         force=True,
     )
     return logging.getLogger("sweepstone")
 
 
-def show_player_line(name: str, line: str) -> None:
-    """Prints a line written by a player, after `[NAME]` in its color."""
+def log_player_output(name: str, lines: Iterable[str]) -> None:
+    """Logs lines written by a player, at DEBUG, as one multi-line entry.
+
+    The first line is `NAME's output:`, with NAME in its color; the lines of
+    the player follow, one below the other, in their own colors.
+    """
+
+    lines = list(lines)
     color = PLAYER_COLORS[zlib.crc32(name.encode()) % len(PLAYER_COLORS)]
-    text = Text.assemble((f"[{name}]", f"bold {color}"), " ")
-    text.append_text(Text.from_ansi(line))
-    rich.get_console().print(text, soft_wrap=True, highlight=False)
+    text = Text.assemble((name, f"bold {color}"), "'s output:")
+    for line in lines:
+        text.append("\n")
+        text.append_text(Text.from_ansi(line))
+    sweepstone_logger.debug(
+        "%s's output:\n%s", name, "\n".join(lines), extra={"rich_text": text}
+    )
 
 
 sweepstone_logger = _make_logger("INFO")

@@ -18,7 +18,7 @@ from typing import Any, Self
 
 from ._agent_host import AgentHost, Reply, Request
 from ._game_manager import GlobalStatus
-from ._logger import show_player_line
+from ._logger import log_player_output
 from ._logger import sweepstone_logger as logger
 from ._options import Options
 from .player import Move, Status
@@ -28,6 +28,10 @@ __all__ = ["MatchRunner", "check_submission", "max_parallel_matches"]
 # A reply may take this much longer than the time limit to arrive, to make up
 # for the time spent passing messages between processes
 GRACE_TIME = 0.1
+
+# The output of a player is shown in bursts: a burst ends when nothing more is
+# written for this long
+QUIET_TIME = 0.1
 
 
 @dataclass
@@ -341,15 +345,27 @@ def _kill(host: _Host) -> None:
 
 
 def _relay(reader: Connection, label: str) -> None:
-    """Shows the output of an AgentHost with -vv, after `label`; drops it if not."""
+    """Shows the output of an AgentHost with -vv, under `label`; drops it if not.
+
+    The lines written in a burst, until the pipe is quiet for `QUIET_TIME`, are
+    shown together, as one entry of the log.
+    """
+
     with reader:
         pending = b""
-        while chunk := _read(reader):
-            *lines, pending = (pending + chunk).split(b"\n")
-            for line in lines:
-                _show(label, line)
+        lines: list[bytes] = []
+        while True:
+            if lines and not reader.poll(QUIET_TIME):
+                _show(label, lines)
+                lines = []
+            if not (chunk := _read(reader)):
+                break
+            *complete, pending = (pending + chunk).split(b"\n")
+            lines += complete
         if pending:
-            _show(label, pending)
+            lines.append(pending)
+        if lines:
+            _show(label, lines)
 
 
 def _read(reader: Connection) -> bytes:
@@ -360,8 +376,10 @@ def _read(reader: Connection) -> bytes:
         return b""
 
 
-def _show(label: str, raw: bytes) -> None:
-    """Shows a line of a player with -vv, after `label`."""
+def _show(label: str, raws: list[bytes]) -> None:
+    """Shows lines of a player with -vv, under `label`."""
     if logger.isEnabledFor(logging.DEBUG):
-        line = raw.decode("utf-8", errors="replace").removesuffix("\r")
-        show_player_line(label, line)
+        log_player_output(
+            label,
+            (raw.decode("utf-8", errors="replace").removesuffix("\r") for raw in raws),
+        )

@@ -11,6 +11,7 @@ The players are in `tests/players`.
 import logging
 import os
 import random
+import re
 import sys
 import time
 from pathlib import Path
@@ -101,9 +102,16 @@ def test_output_is_shown_only_with_vv(
         # Dropped, and never saved
         assert "chatty:" not in shown
     else:
-        assert "[chatty] chatty: loaded\n" in shown
+        assert "chatty's output:" in shown
+        assert "Chatty's output:" in shown
         for line in lines:
-            assert f"[Chatty] chatty: {line}\n" in shown
+            assert f"chatty: {line}" in shown
+        # Written in a burst, the lines of a move are one entry of the log:
+        # under the header, maybe after other lines, in the column of the
+        # messages; the line of a header starts with its time or its level
+        burst = r" *\n +".join(f"chatty: {line}" for line in lines[1:4])
+        entry = rf"Chatty's output:[^\n]*\n(?: +chatty: [^\n]*\n)*? +{burst} *\n"
+        assert re.search(entry, shown)
 
 
 @pytest.mark.parametrize("debug", [False, True])
