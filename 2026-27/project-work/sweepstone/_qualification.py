@@ -51,6 +51,8 @@ SUBMISSIONS_FILE = "submissions.json"
 UNKNOWN_NAME = "Unknown soldier"
 # After the NAME of the qualifier, in `players`
 QUALIFIER_MARK = Text("*", style="bold bright_yellow")
+# Whether a player is qualified, in `players`
+QUALIFIED, NOT_QUALIFIED = "[green]✔[/green]", "[red]✘[/red]"
 
 
 @dataclass
@@ -594,8 +596,9 @@ def show_players(qualification: Qualification) -> None:
     """Prints the players, by NAME, with their ids, submissions, and who qualified.
 
     The id of a player, a number, stands for its NAME in `play --player`.
-    The Outcome is `qualified`, for the competitors, or nothing. The
-    qualifier is marked with `QUALIFIER_MARK`, which a note under the table
+    Qualified is a green tick for the competitors, a red cross for the
+    others, and for the submissions that can't be loaded. The qualifier is
+    marked with `QUALIFIER_MARK`, which a note under the table
     explains.
 
     The submissions that can't be loaded, and so are no player, come last,
@@ -609,8 +612,9 @@ def show_players(qualification: Qualification) -> None:
         caption_justify="left",
     )
     table.add_column("Id", justify="right")
-    for column in ("Player", "Submissions", "Outcome"):
+    for column in ("Player", "Submission"):
         table.add_column(column)
+    table.add_column("Qualified", justify="center")
     for id_, name in qualification.player_ids().items():
         qualified = name in qualification.competitors
         # As text, not markup: a NAME may hold brackets
@@ -621,13 +625,13 @@ def show_players(qualification: Qualification) -> None:
             id_,
             shown,
             Text(", ".join(qualification.players[name])),
-            "[green]qualified[/green]" if qualified else "",
+            QUALIFIED if qualified else NOT_QUALIFIED,
         )
     for submission in sorted(qualification.rejected):
         path = Path(qualification.submissions) / submission / PLAYER_FILE
         name = declared_name(path) or UNKNOWN_NAME
         # No id: it is no player
-        table.add_row("", Text(name), Text(submission), "")
+        table.add_row("", Text(name), Text(submission), NOT_QUALIFIED)
     Console().print(table)
 
 

@@ -370,14 +370,14 @@ def test_players_are_listed(deals: Path, capsys: pytest.CaptureFixture[str]) -> 
     cells = [[cell.strip() for cell in row.split("│")[1:-1]] for row in rows]
     # The rows, under the heading, each player with its id, by NAME
     assert cells == [
-        ["1", ALPHA, "alpha, alpha2", "qualified"],
-        ["2", BETA, "beta", ""],
+        ["1", ALPHA, "alpha, alpha2", "✔"],
+        ["2", BETA, "beta", "✘"],
         # Brackets in a NAME are text, not markup; the qualifier is marked
-        ["3", "[Greedor]*", "sq", ""],
+        ["3", "[Greedor]*", "sq", "✘"],
         # No player, no id
-        ["", "No Super", "delta", ""],
+        ["", "No Super", "delta", "✘"],
         # Or unknown
-        ["", UNKNOWN_NAME, "epsilon", ""],
+        ["", UNKNOWN_NAME, "epsilon", "✘"],
     ]
     # The mark is explained under the table
     assert "* the qualifier" in text
@@ -390,7 +390,7 @@ def test_players_are_listed(deals: Path, capsys: pytest.CaptureFixture[str]) -> 
         "3",
         "[Greedor]*",
         "sq",
-        "qualified",
+        "✔",
     ]
 
 
