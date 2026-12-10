@@ -132,3 +132,4 @@ Prints the ranking, titled with the day of the most recent result it uses, such 
 | --- | --- |
 | `--bar` | Adds a bar to each player, in its color, as long as its points, the longest filling the terminal. |
 | `--deal D` | Restricts the ranking to the games on deal `D`, as `play` takes it, as if the pool were only those deals, its forfeits included; a note under the table lists them (default: all the deals). |
+| `--player PLAYER` | Shows, instead of the ranking, the points of the competitor `PLAYER`, by id, `NAME`, or submission, as `info` lists them, on each deal, and their total, by the same rules: a deal removed from the pool, and the games against a player removed, score nothing; with `--bar`, a bar for each deal. |

@@ -332,6 +332,42 @@ def test_rank_warns_of_the_removed_players_and_deals(
     assert ranking.void_deals == {"001"}
 
 
+def test_rank_shows_the_points_of_a_player_on_each_deal(
+    deals: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Wide enough for the notes not to wrap
+    monkeypatch.setenv("COLUMNS", "200")
+    qualify(deals, [ALPHA, BETA, GAMMA])
+    for deal in ("000", "001"):
+        write_match(deals, deal, (ALPHA, BETA), (3, 1))
+        write_match(deals, deal, (BETA, GAMMA), (3, 1))
+    write_match(deals, "000", (ALPHA, GAMMA), (3, 1))
+    # Alpha forfeits on 001, which is removed from the pool
+    write_match(deals, "001", (ALPHA, GAMMA), (0, 1), forfeited=(ALPHA,))
+    # By its id: Beta is the second NAME
+    ranking = rank(deals, Options(), player="2")
+    text = capsys.readouterr().out
+    assert f"{BETA} in the Sweepstone Competition on" in text
+    assert headings(text) == ["Deal", "Games", "Points", "Notes"]
+    rows = [line for line in text.splitlines() if line.startswith("│")]
+    cells = [[cell.strip() for cell in row.split("│")[1:-1]] for row in rows]
+    # Two games against each other player on each deal, 1 + 1 against
+    # Alpha and 3 + 3 against Gamma; none on 001, which doesn't count
+    assert cells == [
+        ["0", "4", "8", ""],
+        ["1", "0", "0", "removed from the pool"],
+        ["Total", "4", "8", ""],
+    ]
+    assert ranking.points[BETA] == 8
+    # A player removed: none of its games count
+    write_match(deals, "000", (ALPHA, GAMMA), (0, 1), forfeited=(ALPHA,))
+    rank(deals, Options(), player=ALPHA)
+    assert f"{ALPHA} is removed: it forfeited on deals 0, 1" in capsys.readouterr().out
+    # Only competitors
+    with pytest.raises(ValueError, match="Not a valid id, player, or submission"):
+        rank(deals, Options(), player="Nobody")
+
+
 def test_rank_only_on_some_deals(
     deals: Path, capsys: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
 ) -> None:

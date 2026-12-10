@@ -625,6 +625,15 @@ def rank_command(
             help="Restrict the ranking to the games on deal D; give it more than once, or D,E,..., for more deals.",
         ),
     ] = None,
+    player: Annotated[
+        str | None,
+        typer.Option(
+            "--player",
+            metavar="PLAYER",
+            show_default=False,
+            help="Show the points of the competitor PLAYER on each deal, not the ranking.",
+        ),
+    ] = None,
     verbose: Verbose = 0,
     debug: Debug = False,
     quiet: Quiet = False,
@@ -634,7 +643,13 @@ def rank_command(
     common = common_options(verbose, debug, quiet, configuration)
     with _errors_reported():
         settings = read_settings(common)
-        rank(settings.directories.deals, settings.options, bar=bar, deals=deals or ())
+        rank(
+            settings.directories.deals,
+            settings.options,
+            bar=bar,
+            deals=deals or (),
+            player=player,
+        )
 
 
 @app.command("help", cls=_Command)
