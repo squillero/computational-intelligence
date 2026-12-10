@@ -40,12 +40,15 @@ __all__ = [
     "group_by_name",
     "qualify",
     "qualifying_totals",
+    "show_players",
 ]
 
 QUALIFYING_DEALS = 5
 # A player that forfeits on this many deals is out, as in the competition
 MAX_FORFEITS = 2
 SUBMISSIONS_FILE = "submissions.json"
+# The NAME shown for a submission whose player has none that can be read
+UNKNOWN_NAME = "Unknown soldier"
 
 
 @dataclass
@@ -110,6 +113,30 @@ class Qualification:
     def submissions_of(self, player: str) -> list[str]:
         """Returns the submissions of a player, more than one for a team."""
         return self.players[player]
+
+    def player_ids(self) -> dict[str, str]:
+        """Returns the NAME of each player, by its id: 1, 2, ..., by NAME.
+
+        The ids are numbers, as text, and change only with the players.
+        """
+
+        return {str(n): name for n, name in enumerate(sorted(self.players), 1)}
+
+    def player_name(self, player: str) -> str:
+        """Returns the NAME of `player`, given by its NAME, id, or submission.
+
+        A NAME wins over an id, and an id over a submission; what is none of
+        them is returned as is.
+        """
+
+        if player in self.players:
+            return player
+        if player in (ids := self.player_ids()):
+            return ids[player]
+        for name, submissions in self.players.items():
+            if player in submissions:
+                return name
+        return player
 
     def competitor_paths(self) -> dict[str, Path]:
         """Returns the `player.py` of each competitor, by NAME."""
@@ -559,6 +586,43 @@ def show_qualification(
         for line in _explanations(qualification, ignored or dict(), forfeits or dict()):
             # A line each, however long
             console.print(line, highlight=False, soft_wrap=True)
+
+
+def show_players(qualification: Qualification) -> None:
+    """Prints the players, by NAME, with their ids, submissions, and who qualified.
+
+    The id of a player, a number, stands for its NAME in `play --player`.
+
+    The submissions that can't be loaded, and so are no player, come last,
+    by the name of their directory, with the NAME in their code, read
+    without running it (see `declared_name`), or `UNKNOWN_NAME`.
+    """
+
+    qualifier = qualification.qualifier
+    table = Table(title="Players")
+    table.add_column("Id", justify="right")
+    for column in ("Player", "Submissions", "Outcome"):
+        table.add_column(column)
+    for id_, name in qualification.player_ids().items():
+        submissions = qualification.players[name]
+        if name in qualification.competitors:
+            outcome = "[green]qualified[/green]"
+        elif name == qualifier:
+            # The qualifier, when it does not take part
+            outcome = "qualifier"
+        else:
+            outcome = "[red]not qualified[/red]"
+        # The qualifier that competes, as qualify shows it
+        competes = name == qualifier and name in qualification.competitors
+        shown = f"{name} (qualifier)" if competes else name
+        # As text, not markup: a NAME may hold brackets
+        table.add_row(id_, Text(shown), Text(", ".join(submissions)), outcome)
+    for submission in sorted(qualification.rejected):
+        path = Path(qualification.submissions) / submission / PLAYER_FILE
+        name = declared_name(path) or UNKNOWN_NAME
+        # No id: it is no player
+        table.add_row("", Text(name), Text(submission), "[red]not qualified[/red]")
+    Console().print(table)
 
 
 def _explanations(

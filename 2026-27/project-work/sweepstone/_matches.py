@@ -327,6 +327,7 @@ def play_matches(
     jobs: int,
     signatures: dict[str, str],
     rounds: int | None = None,
+    again: bool = False,
 ) -> list[dict]:
     """Plays each pair of players on each deal; returns the results.
 
@@ -340,8 +341,9 @@ def play_matches(
     The matches of a deal are saved in its `results.json`, each known only
     by the signatures of its players, whatever their NAMEs. A match is
     played only once: if it is already saved, only the rounds it lacks are
-    played, if any, and added to it. A player whose code changed has another
-    signature, so its matches are new.
+    played, if any, and added to it; with `again`, it is played from the
+    first round, and replaces the one saved. A player whose code changed has
+    another signature, so its matches are new.
 
     Returns the results of all the matches, those already saved included,
     with only the games of their first `rounds`, by the NAMEs of the players.
@@ -356,6 +358,9 @@ def play_matches(
         results = _DealResults(deal_dir)
         for pair in pairs:
             saved = results.get((signatures[pair[0]], signatures[pair[1]]))
+            if again:
+                # Played from the first round, as if never played
+                saved = None
             matches.append(
                 _Match(_sides(pair, signatures), deal_options, results, saved)
             )

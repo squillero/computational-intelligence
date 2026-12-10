@@ -17,9 +17,14 @@ games. `init`, before them, writes it, to edit.
   qualify       plays each submission against the player to beat, Greedor by
                 default, on the first 5 deals, and writes the players, their
                 submissions, and the competitors in deals/submissions.json
+  players       lists the players, by NAME, with their ids, their
+                submissions, and who qualified, as deals/submissions.json
+                holds them
   play          plays, on each deal, all the matches between the competitors,
                 and writes their results in deals/D/results.json, by the
-                signatures of the code of the players, not their NAMEs
+                signatures of the code of the players, not their NAMEs;
+                --deal and --player choose some, and --force plays them again,
+                or, alone, all of them
   rank          reads the results, and prints the ranking
   help          shows the help, or that of a command, as --help
 
@@ -31,7 +36,8 @@ Every match, the qualifying ones too, is saved in deals/D/results.json, and
 played only once: `qualify` and `play` skip the matches already played, and
 play only the rounds a match lacks, if any. A match is known only by the
 signatures of the code of its players: a player renamed keeps its games, and
-one whose code changed plays its matches again. Run them again to go on after an interruption.
+one whose code changed plays its matches again. Run them again to go on after
+an interruption.
 `qualify` keeps the previous qualification renamed with the date and time.
 """
 
@@ -61,7 +67,7 @@ from sweepstone._deals import (
 )
 from sweepstone._logger import sweepstone_logger as logger
 from sweepstone._options import Directories, Options
-from sweepstone._qualification import qualify
+from sweepstone._qualification import Qualification, qualify, show_players
 
 INIT_SEEDS = 2**32  # init draws its seed below it: random, but then fixed
 
@@ -429,8 +435,47 @@ def qualify_command(
         )
 
 
+@app.command("players")
+def players_command(
+    verbose: Verbose = 0,
+    debug: Debug = False,
+    quiet: Quiet = False,
+    configuration: Configuration = SETTINGS_FILE,
+) -> None:
+    """Lists the players, with their ids, submissions, and who qualified."""
+    common = common_options(verbose, debug, quiet, configuration)
+    with _errors_reported():
+        settings = read_settings(common)
+        show_players(Qualification.load(settings.directories.deals))
+
+
 @app.command("play")
 def play_command(
+    deals: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--deal",
+            metavar="D",
+            show_default=False,
+            help="Restrict the matches to those on deal D.",
+        ),
+    ] = None,
+    players: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--player",
+            metavar="PLAYER",
+            show_default=False,
+            help="Restrict the matches to those of the competitor PLAYER; give it twice to fix both players.",
+        ),
+    ] = None,
+    force: Annotated[
+        bool,
+        typer.Option(
+            "--force",
+            help="Play the matches even if already played.",
+        ),
+    ] = False,
     max_time_load: MaxTimeLoad = None,
     max_time_game_start: MaxTimeGameStart = None,
     max_time_play: MaxTimePlay = None,
@@ -442,7 +487,7 @@ def play_command(
     quiet: Quiet = False,
     configuration: Configuration = SETTINGS_FILE,
 ) -> None:
-    """Plays all the matches between the competitors."""
+    """Plays all the matches between the competitors, or some of them."""
     common = common_options(verbose, debug, quiet, configuration)
     _warn_if_not_linux()
     with _errors_reported():
@@ -455,7 +500,14 @@ def play_command(
             max_memory=max_memory,
             max_cpu=max_cpu,
         )
-        play(settings.directories.deals, options, jobs)
+        play(
+            settings.directories.deals,
+            options,
+            jobs,
+            deals=deals or (),
+            players=players or (),
+            force=force,
+        )
 
 
 @app.command("rank")

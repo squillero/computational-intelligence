@@ -157,7 +157,13 @@ def test_options_of_each_command() -> None:
         "--explain",
         "--jobs",
     }
-    assert flags_of("play") - COMMON_FLAGS == LIMIT_FLAGS | {"--jobs"}
+    assert flags_of("players") == COMMON_FLAGS
+    assert flags_of("play") - COMMON_FLAGS == LIMIT_FLAGS | {
+        "--deal",
+        "--player",
+        "--force",
+        "--jobs",
+    }
     assert flags_of("rank") - COMMON_FLAGS == {"--bar"}
 
 

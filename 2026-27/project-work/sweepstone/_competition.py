@@ -49,7 +49,15 @@ class Ranking:
     void_deals: set[str]  # the deals removed from the pool
 
 
-def play(deals_dir: Path, options: Options, jobs: int | None = None) -> None:
+def play(
+    deals_dir: Path,
+    options: Options,
+    jobs: int | None = None,
+    *,
+    deals: Iterable[str] = (),
+    players: Iterable[str] = (),
+    force: bool = False,
+) -> None:
     """Plays all the matches between the competitors, on all the deals.
 
     The options of the games are `options`, with those of each deal.
@@ -61,13 +69,33 @@ def play(deals_dir: Path, options: Options, jobs: int | None = None) -> None:
     by the same code, the qualifying ones included, whatever the NAMEs of
     their players then, are not played again: only the rounds they lack are
     (see `play_matches`).
+
+    With `deals`, the names of their directories, or `players`, one or two
+    competitors, by NAME, id, or submission (see `Qualification.player_name`),
+    only the matches on those deals, and of those players, are played: one
+    player against all the others; two, only against each other.
+    With `force`, the matches, those chosen or all of them, are played from
+    the first round, even if already played, and replace the ones saved.
+
+    Raises
+    ------
+    ValueError
+        If a deal or a player is not one of the competition, or if there are
+        more than two players.
     """
 
+    deals, players = list(deals), list(players)
     deal_dirs = find_deals(deals_dir)
     qualification = Qualification.load(deals_dir)
     qualification.check_signatures()
     paths = qualification.competitor_paths()
-    if len(paths) < 2:
+    chosen = {qualification.player_name(player) for player in players}
+    if deals:
+        deal_dirs = _chosen_deals(deal_dirs, deals, deals_dir)
+    pairs = list(combinations(sorted(paths), 2))
+    if chosen:
+        pairs = _chosen_pairs(pairs, chosen, set(paths))
+    elif len(paths) < 2:
         logger.warning(
             "%d competitors: no match to play; run qualify with --all to let "
             "all the players run",
@@ -75,13 +103,47 @@ def play(deals_dir: Path, options: Options, jobs: int | None = None) -> None:
         )
     jobs = jobs or max_parallel_matches(options)
     play_matches(
-        combinations(sorted(paths), 2),
+        pairs,
         deal_dirs,
         paths,
         options,
         jobs,
         qualification.player_signatures(),
+        again=force,
     )
+
+
+def _chosen_deals(
+    deal_dirs: list[Path], deals: list[str], deals_dir: Path
+) -> list[Path]:
+    """Returns the directories of `deals`, given as `007` or `7`, in order."""
+
+    chosen = list()
+    for deal in deals:
+        # The names of the deals are numbers, so 7 is 007
+        found = [d for d in deal_dirs if deal.isdigit() and int(d.name) == int(deal)]
+        if not found:
+            names = ", ".join(d.name for d in deal_dirs)
+            raise ValueError(f"No deal {deal!r} in {deals_dir}: use one of {names}")
+        chosen.extend(found)
+    return [d for d in deal_dirs if d in chosen]
+
+
+def _chosen_pairs(
+    pairs: list[tuple[str, str]], players: set[str], competitors: set[str]
+) -> list[tuple[str, str]]:
+    """Returns the pairs with all of `players`, at most two competitors."""
+
+    if unknown := players - competitors:
+        raise ValueError(
+            f"Not a competitor: {', '.join(repr(p) for p in sorted(unknown))}; "
+            "use the NAME of a competitor, as the command players lists them"
+        )
+    if len(players) > 2:
+        raise ValueError(
+            f"{len(players)} players given, but a match has two: give at most two"
+        )
+    return [pair for pair in pairs if players.issubset(pair)]
 
 
 def compute_ranking(players: Iterable[str], results: Iterable[GameResult]) -> Ranking:

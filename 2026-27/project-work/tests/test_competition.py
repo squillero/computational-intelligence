@@ -21,7 +21,12 @@ from sweepstone._competition import play, rank
 from sweepstone._deals import find_deals, load_deal, prepare_deal
 from sweepstone._matches import RESULTS_FILE, play_match, read_results
 from sweepstone._options import Options
-from sweepstone._qualification import Qualification, _unused
+from sweepstone._qualification import (
+    UNKNOWN_NAME,
+    Qualification,
+    _unused,
+    show_players,
+)
 from sweepstone._signature import fingerprint, signature
 
 PLAYERS = Path(__file__).parent / "players"
@@ -342,3 +347,163 @@ def test_play_warns_without_two_competitors(
         play(deals, Options(), jobs=1)
     assert "1 competitors: no match to play" in caplog.text
     assert not list(deals.glob(f"*/{RESULTS_FILE}"))
+
+
+def test_players_are_listed(deals: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    qualify(
+        deals,
+        [ALPHA],
+        players={ALPHA: ["alpha", "alpha2"], BETA: ["beta"], "[Greedor]": ["sq"]},
+        qualifier="[Greedor]",
+        excluded={BETA: "does not beat [Greedor] (0 - 1)"},
+        rejected={
+            "delta": "can't be loaded: no Player",
+            "epsilon": "can't be loaded: no NAME",
+        },
+    )
+    # The NAME of a submission that can't be loaded is read from its code
+    (deals.parent / "submissions/delta").mkdir(parents=True)
+    shutil.copy(PLAYERS / "no_super.py", deals.parent / "submissions/delta/player.py")
+    show_players(Qualification.load(deals))
+    rows = [line for line in capsys.readouterr().out.splitlines() if "│" in line]
+    cells = [[cell.strip() for cell in row.split("│")[1:-1]] for row in rows]
+    # The rows, under the heading, each player with its id, by NAME
+    assert cells == [
+        ["1", ALPHA, "alpha, alpha2", "qualified"],
+        ["2", BETA, "beta", "not qualified"],
+        # Brackets in a NAME are text, not markup
+        ["3", "[Greedor]", "sq", "qualifier"],
+        # No player, no id
+        ["", "No Super", "delta", "not qualified"],
+        # Or unknown
+        ["", UNKNOWN_NAME, "epsilon", "not qualified"],
+    ]
+
+
+# Playing some matches again
+
+
+@pytest.fixture
+def three_players(deals: Path) -> Path:
+    """Alpha, Beta, and Gamma, each with its own code, all competitors."""
+    submissions = deals.parent / "submissions"
+    code = dict()
+    for number, name in enumerate((ALPHA, BETA, GAMMA)):
+        directory = submissions / name.lower()
+        directory.mkdir(parents=True)
+        source = (PLAYERS / "smallest.py").read_text(encoding="utf-8")
+        (directory / "player.py").write_text(f"{source}\nX = {number}\n", "utf-8")
+        code[name.lower()] = signature(fingerprint(directory))
+    qualify(deals, [ALPHA, BETA, GAMMA], signatures=code)
+    return deals
+
+
+def replayed(deals: Path) -> set[tuple[str, frozenset[str]]]:
+    """Returns the matches played since `forget_when_played`, by deal and NAMEs.
+
+    The others keep the time `forget_when_played` gave them.
+    """
+
+    names = {v: k for k, v in Qualification.load(deals).player_signatures().items()}
+    found = set()
+    for path in deals.glob(f"*/{RESULTS_FILE}"):
+        for match in json.loads(path.read_text("utf-8"))["matches"]:
+            if not match["played"].startswith("2000"):
+                players = frozenset(names[s] for s in match["signatures"])
+                found.add((path.parent.name, players))
+    return found
+
+
+def forget_when_played(deals: Path) -> None:
+    """Sets when each saved match was played to a time long ago."""
+    for path in deals.glob(f"*/{RESULTS_FILE}"):
+        data = json.loads(path.read_text("utf-8"))
+        for match in data["matches"]:
+            match["played"] = "2000-01-01T00:00:00+00:00"
+        path.write_text(json.dumps(data), encoding="utf-8")
+
+
+def test_player_ids(three_players: Path) -> None:
+    qualification = Qualification.load(three_players)
+    assert qualification.player_ids() == {"1": ALPHA, "2": BETA, "3": GAMMA}
+    assert qualification.player_name("3") == qualification.player_name(GAMMA)
+    # Or by submission
+    assert qualification.player_name("gamma") == GAMMA
+    # A NAME wins over an id
+    qualification.players["2"] = qualification.players.pop(ALPHA)
+    assert qualification.player_ids()["1"] == "2"
+    assert qualification.player_name("2") == "2"
+    assert qualification.player_name("Nobody") == "Nobody"
+    # An id wins over a submission
+    qualification.players[GAMMA] = ["1"]
+    assert qualification.player_name("1") == "2"
+
+
+def test_play_some_matches(three_players: Path) -> None:
+    deals = three_players
+    pairs = {frozenset(p) for p in ((ALPHA, BETA), (ALPHA, GAMMA), (BETA, GAMMA))}
+    # Only the matches chosen: those of Alpha on deal 000
+    play(deals, Options(), jobs=2, deals=["0"], players=[ALPHA])
+    assert replayed(deals) == {("000", p) for p in pairs if ALPHA in p}
+    forget_when_played(deals)
+    # Then only those not played yet
+    play(deals, Options(), jobs=2)
+    assert replayed(deals) == {
+        (d, p) for d in ("000", "001") for p in pairs if d == "001" or ALPHA not in p
+    }
+    forget_when_played(deals)
+    # Without --force, nothing is played again, even if chosen
+    play(deals, Options(), jobs=2)
+    play(deals, Options(), jobs=2, deals=["1"], players=[BETA])
+    assert replayed(deals) == set()
+
+
+def test_play_again_some_matches(three_players: Path) -> None:
+    deals = three_players
+    pairs = {frozenset(p) for p in ((ALPHA, BETA), (ALPHA, GAMMA), (BETA, GAMMA))}
+    play(deals, Options(), jobs=2)
+    forget_when_played(deals)
+    # A deal: all its matches; 1 is 001
+    play(deals, Options(), jobs=2, deals=["1"], force=True)
+    assert replayed(deals) == {("001", p) for p in pairs}
+    forget_when_played(deals)
+    # A player: its matches against all the others, on all the deals; by
+    # its id, 2, as Beta is the second NAME
+    play(deals, Options(), jobs=2, players=["2"], force=True)
+    assert replayed(deals) == {
+        (d, p) for d in ("000", "001") for p in pairs if BETA in p
+    }
+    forget_when_played(deals)
+    # A player on a deal
+    play(deals, Options(), jobs=2, deals=["000"], players=[GAMMA], force=True)
+    assert replayed(deals) == {("000", p) for p in pairs if GAMMA in p}
+    forget_when_played(deals)
+    # Two players on a deal: only their match
+    play(deals, Options(), jobs=2, deals=["001"], players=[ALPHA, GAMMA], force=True)
+    assert replayed(deals) == {("001", frozenset((ALPHA, GAMMA)))}
+    forget_when_played(deals)
+    # Alone, all the matches
+    play(deals, Options(), jobs=2, force=True)
+    assert replayed(deals) == {(d, p) for d in ("000", "001") for p in pairs}
+    # Played again from the first round, so the matches are whole
+    rank(deals, Options())
+
+
+@pytest.mark.parametrize(
+    ("choice", "error"),
+    [
+        ({"deals": ["2"]}, "No deal '2'.*000, 001"),
+        ({"deals": ["first"]}, "No deal 'first'"),
+        ({"players": ["Delta"]}, "Not a competitor: 'Delta'"),
+        ({"players": [ALPHA, BETA, GAMMA]}, "3 players given"),
+        ({"players": ["4"]}, "Not a competitor: '4'"),
+        # An id and the NAME of the same player are the same
+        ({"players": ["1", ALPHA, "2", "3"]}, "3 players given"),
+    ],
+)
+def test_play_again_needs_deals_and_competitors(
+    three_players: Path, choice: dict, error: str
+) -> None:
+    with pytest.raises(ValueError, match=error):
+        play(three_players, Options(), jobs=1, **choice)
+    assert not list(three_players.glob(f"*/{RESULTS_FILE}"))

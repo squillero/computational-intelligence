@@ -13,7 +13,8 @@ Every command but `init` reads the configuration, `sweepstone.json` or the file 
 - `init` writes the configuration, with the defaults, a random seed, and the options given.
 - `prepare-deal` adds one deal, of the size given, to the pool; run it once for each deal.
 - `qualify` plays each submission against the player to beat on the first 5 deals, and lists who can run in the competition.
-- `play` plays, on each deal, all the matches between the competitors.
+- `players` lists the players, by `NAME`, with their ids, their submissions, and who qualified for the competition.
+- `play` plays, on each deal, all the matches between the competitors, or only those of some deals or players.
 - `rank` prints the ranking.
 - `help` shows the help, as `--help`, or, with the name of a command, that of the command.
 
@@ -97,12 +98,19 @@ Plays each submission against the player to beat, one round on each of the first
 | `--max-cpu N` | The CPUs of each player. |
 | `--jobs N` | The matches run in parallel (default: as many as the CPUs allow). |
 
+### `players`
+
+Lists the players of `deals/submissions.json`, written by `qualify`: the id of each, a number, then its `NAME`, its submissions, and whether it is **qualified** for the competition, or **not qualified**; the player to beat is the **qualifier**, unless it runs, with `--all`: then it is **qualified**, and its `NAME` is followed by *(qualifier)*. The submissions that can't be loaded, **not qualified**, come last, with the `NAME` written in their code, if it can be read, or *Unknown soldier*. `play --player` takes a player by its id, its `NAME`, or one of its submissions. The ids are 1, 2, … in the order of the `NAME`s, so they change only when `qualify` finds other players; the submissions that can't be loaded have none. It takes only the options of all the commands.
+
 ### `play`
 
-Plays all the matches between the competitors, on all the deals. The limits given override those of the configuration for this run.
+Plays all the matches between the competitors, on all the deals, or only those chosen with `--deal` and `--player`. As always, a match already played is not played again, and only the rounds it lacks are; with `--force`, the matches chosen, or, without `--deal` and `--player`, all of them, are played again from the first round, and replace those saved. For example, `play --force --deal 7 --player "Chaos Monkey"` plays again the matches of *Chaos Monkey* against all the other competitors on deal 007, and `play --force --player "Chaos Monkey" --player 3`, if 3 is the id of *Greedor the Collector*, plays again their match on every deal. The limits given override those of the configuration for this run.
 
 | Option | Content |
 | --- | --- |
+| `--deal D` | Restricts the matches to those on deal `D`, such as `007` or `7`; give it once for each deal (default: all the deals). |
+| `--player PLAYER` | Restricts the matches to those of the competitor `PLAYER`, by id, `NAME`, or submission, as `players` lists them (a `NAME` wins over an id, and an id over a submission), against all the others; given twice, only the match between the two (default: all the competitors). |
+| `--force` | Plays the matches even if already played, from the first round: those chosen with `--deal` and `--player`, or all of them. |
 | `--max-time-load SECONDS` | The time to load a player, `__init__` included. |
 | `--max-time-game-start SECONDS` | The time of `game_start`. |
 | `--max-time-play SECONDS` | The time of each move. |
