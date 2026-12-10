@@ -814,6 +814,10 @@ def test_fingerprint_ignores_what_editors_change(tmp_path: Path) -> None:
     (tmp_path / "b/__pycache__").mkdir()
     (tmp_path / "b/__pycache__/player.cpython-314.pyc").write_bytes(b"x")
     (tmp_path / "b/.DS_Store").write_bytes(b"x")
+    # Nor what does not look like code or data
+    (tmp_path / "b/README.md").write_text("# Smallest\n")
+    (tmp_path / "b/notes.txt").write_text("To do\n")
+    (tmp_path / "b/data/plot.png").write_bytes(b"x")
     assert fingerprint(tmp_path / "a") == fingerprint(tmp_path / "b")
     assert set(fingerprint(tmp_path / "a")) == {
         "data/table.json",
@@ -832,6 +836,9 @@ def test_fingerprint_ignores_what_editors_change(tmp_path: Path) -> None:
         # A helper, or a file more or less
         (lambda d: (d / "helper.py").write_text("X = 1\n"), {"helper.py"}),
         (lambda d: (d / "weights.bin").write_bytes(b"\xff\xfe"), {"weights.bin"}),
+        # Data, whatever the case of its extension
+        (lambda d: (d / "book.SQL").write_text("SELECT 1;"), {"book.SQL"}),
+        (lambda d: (d / "moves.dat").write_bytes(b"\x00"), {"moves.dat"}),
         # AUTHOR counts in the files other than player.py
         (lambda d: replace_in(d / "helper.py", "1", "2"), {"helper.py"}),
     ],

@@ -233,7 +233,7 @@ The `deals/submissions.json` written by `qualify` is all that `play` and `rank` 
 }
 ```
 
-The signature of a submission is the 512-bit BLAKE2b of all its files, and the tag in the `NAME` of a player in conflict is the 32-bit BLAKE2b of the signature. The signature ignores what may differ between the submissions of a team: `AUTHOR` and `POLITO_ID` in `player.py`, and what editors may change on their own, such as blanks, tabs, indentation, line ends, and, in Python files, quotes and comments. Hidden files and `__pycache__` are left out. `play` checks the signatures, and stops if the code of a competitor changed after `qualify`.
+The signature of a submission is the 512-bit BLAKE2b of the files of its code: its Python files (`.py`), and those that look like data, such as `.json`, `.yaml`, `.csv`, `.sql`, `.dat`, `.bin`, `.npy`, `.pkl`, or `.pt` (the whole list is `SIGNED_SUFFIXES`, in `sweepstone/_signature.py`); the others, such as `README.md`, notes in `.txt`, or pictures, don't count. The tag in the `NAME` of a player in conflict is the 32-bit BLAKE2b of the signature. The signature ignores what may differ between the submissions of a team: `AUTHOR` and `POLITO_ID` in `player.py`, and what editors may change on their own, such as blanks, tabs, indentation, line ends, and, in Python files, quotes and comments. Hidden files and `__pycache__` are left out. `play` checks the signatures, and stops if the code of a competitor changed after `qualify`.
 
 Each run of `qualify` writes a new `submissions.json`, and keeps the previous one renamed with the date and time, as `deals/submissions-YYYYMMDD-HHMMSS.json`; nothing reads the backups.
 

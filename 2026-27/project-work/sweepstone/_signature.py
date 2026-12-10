@@ -9,29 +9,86 @@ import ast
 import hashlib
 from pathlib import Path
 
-__all__ = ["PLAYER_FILE", "differences", "fingerprint", "signature", "tag"]
+__all__ = [
+    "PLAYER_FILE",
+    "SIGNED_SUFFIXES",
+    "differences",
+    "fingerprint",
+    "signature",
+    "tag",
+]
 
 PLAYER_FILE = "player.py"
+# The files that are part of the code: Python, and what looks like data it
+# may read; the others, such as README.md or notes.txt, don't count
+SIGNED_SUFFIXES = frozenset(
+    {
+        # The code
+        ".py",
+        # Data, as text
+        ".json",
+        ".jsonl",
+        ".yaml",
+        ".yml",
+        ".toml",
+        ".ini",
+        ".cfg",
+        ".csv",
+        ".tsv",
+        ".xml",
+        ".sql",
+        # Data, binary
+        ".dat",
+        ".bin",
+        ".npy",
+        ".npz",
+        ".pkl",
+        ".pickle",
+        ".joblib",
+        ".h5",
+        ".hdf5",
+        ".parquet",
+        ".feather",
+        ".arrow",
+        ".msgpack",
+        ".db",
+        ".sqlite",
+        ".sqlite3",
+        ".pt",
+        ".pth",
+        ".ckpt",
+        ".safetensors",
+        ".onnx",
+        ".keras",
+        # Data, compressed
+        ".gz",
+        ".bz2",
+        ".xz",
+        ".lzma",
+        ".zip",
+    }
+)
 # The class attributes that differ between the submissions of a team
 PERSONAL_ATTRIBUTES = frozenset({"AUTHOR", "POLITO_ID"})
 
 
 def fingerprint(directory: Path) -> dict[str, str]:
-    """Returns a digest of each file of a submission, by its relative path.
+    """Returns a digest of each file of the code of a submission, by its path.
 
-    The digests ignore what may differ between the submissions of a team:
+    Only the files with an extension in `SIGNED_SUFFIXES`, in any case, are
+    part of the code; hidden files and `__pycache__` are left out. The digests ignore what may differ between the submissions of a team:
     the `AUTHOR` and `POLITO_ID` of `player.py`, and the layout that editors
     change on their own. A Python file is compared by its syntax tree, which
     leaves out blanks, indentation, line breaks, quotes, and comments; any
-    other text file, without its blanks. Hidden files and `__pycache__` are
-    left out.
+    other text file, without its blanks.
     """
 
     digests = dict()
     for path in sorted(directory.rglob("*")):
         relative = path.relative_to(directory)
         hidden = any(p.startswith(".") or p == "__pycache__" for p in relative.parts)
-        if path.is_file() and not hidden and path.suffix != ".pyc":
+        is_code = path.suffix.lower() in SIGNED_SUFFIXES
+        if path.is_file() and is_code and not hidden:
             content = _normalized(path, is_player=relative.as_posix() == PLAYER_FILE)
             digests[relative.as_posix()] = hashlib.blake2b(
                 content, digest_size=16
