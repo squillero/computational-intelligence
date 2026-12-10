@@ -1124,8 +1124,10 @@ def test_play_keeps_the_games_of_a_player_renamed_by_a_conflict(
         for record in caplog.records
         if re.fullmatch(r".+ -?\d+ - -?\d+ .+", record.getMessage())
     ]
-    assert len(games) == 4
-    assert all(game.count(f"{SMALLEST} (conflict_0x") == 2 for game in games)
+    # The games already played are shown too: 2 on each of the 6 matches
+    assert len(games) == 12
+    new = [game for game in games if game.count(f"{SMALLEST} (conflict_0x") == 2]
+    assert len(new) == 4
 
 
 def test_qualify_with_only_the_player_to_beat(

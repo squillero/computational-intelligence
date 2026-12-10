@@ -16,6 +16,7 @@ from sweepstone._matches import (
     RESULTS_FILE,
     complete_rounds,
     deal_number,
+    game_number,
     play_matches,
 )
 from sweepstone._options import Options, Timeouts
@@ -148,12 +149,11 @@ def test_a_player_never_plays_against_itself(
 def test_the_deals_are_numbers_in_the_messages(
     deals: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    assert [deal_number(d) for d in ("000", "007", "120", "x")] == [
-        "0",
-        "7",
-        "120",
-        "x",
-    ]
+    numbers = [deal_number(d) for d in ("000", "007", "120", "x")]
+    assert numbers == ["0", "7", "120", "x"]
+    # Two games a round
+    games = [(0, 0), (0, 1), (1, 0), (1, 1), (13, 1)]
+    assert [game_number(*g) for g in games] == [1, 2, 3, 4, 28]
     paths = {name: PLAYERS / "smallest.py" for name in (ALPHA, BETA)}
     with caplog.at_level(logging.DEBUG, logger="sweepstone"):
         [result] = play_matches(
@@ -167,8 +167,32 @@ def test_the_deals_are_numbers_in_the_messages(
     messages = [r.getMessage() for r in caplog.records]
     # When the match starts, and after each game, with its score
     assert f"Starting deal 0: {ALPHA} vs. {BETA}" in messages
-    scores = [m for m in messages if m.startswith("Deal 0: ")]
+    scores = [m for m in messages if m.startswith("Deal 0")]
     assert len(scores) == len(result["games"]) == 2
-    for message, game in zip(scores, result["games"]):
-        alpha, beta = game["scores"][ALPHA], game["scores"][BETA]
-        assert message == f"Deal 0: {ALPHA} {alpha} - {beta} {BETA}"
+    # The game by its number, the player that moved first on the left
+    for message, game, number in zip(scores, result["games"], (1, 2)):
+        first = game["first"]
+        [second] = {ALPHA, BETA} - {first}
+        mine, theirs = game["scores"][first], game["scores"][second]
+        assert message == f"Deal 0.{number}: {first} {mine} - {theirs} {second}"
+    assert {game["first"] for game in result["games"]} == {ALPHA, BETA}
+    # Already played: not started, but the results are shown all the same
+    caplog.clear()
+    with caplog.at_level(logging.DEBUG, logger="sweepstone"):
+        play_matches(
+            [(ALPHA, BETA)],
+            find_deals(deals),
+            paths,
+            OPTIONS,
+            1,
+            {ALPHA: "a", BETA: "b"},
+        )
+    records = [(r.getMessage(), r.levelno) for r in caplog.records]
+    [skipped] = [r for r in records if r[0].startswith("Not starting deal 0: ")]
+    assert skipped[0].startswith(
+        f"Not starting deal 0: {ALPHA} vs. {BETA} (played on 20"
+    )
+    assert skipped[1] == logging.DEBUG
+    assert not [r for r in records if r[0].startswith("Starting deal")]
+    results = [r for r in records if r[0].startswith("Deal 0")]
+    assert results == [(message, logging.INFO) for message in scores]

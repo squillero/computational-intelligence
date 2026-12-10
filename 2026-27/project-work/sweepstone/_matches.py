@@ -143,6 +143,50 @@ def deal_number(deal: str) -> str:
     return str(int(deal)) if deal.isdigit() else deal
 
 
+def game_number(round_number: int, first: int) -> int:
+    """Returns the number of a game in its match, from 1.
+
+    In each round, the game in which side 0 moves first comes first: 1 and
+    2 in the first round, 3 and 4 in the second, and so on.
+    """
+    return 2 * round_number + first + 1
+
+
+def _log_result(
+    deal: str,
+    pair: tuple[str, str],
+    scores: tuple[int, int],
+    round_number: int,
+    first: int,
+) -> None:
+    """Logs the result of a game, played or saved, such as `Deal 7.1: A 0 - 2 B`.
+
+    `pair` and `scores` are by side; `first`, the side that moved first,
+    is on the left. The deal is followed by the number of the game in the
+    match (see `game_number`).
+    """
+    second = 1 - first
+    logger.info(
+        "Deal %s.%d: %s %d - %d %s",
+        deal_number(deal),
+        game_number(round_number, first),
+        pair[first],
+        scores[first],
+        scores[second],
+        pair[second],
+    )
+
+
+def _log_saved(match: _Match, rounds: int) -> None:
+    """Logs the results of the games of the first `rounds` saved of `match`."""
+    for game in match.saved["games"]:
+        if game["round"] < rounds:
+            scores = tuple(game["scores"])
+            _log_result(
+                match.results.deal, match.sides, scores, game["round"], game["first"]
+            )
+
+
 def play_match(
     pair: tuple[str, str],
     paths: tuple[Path, Path],
@@ -169,14 +213,8 @@ def play_match(
         rounds = range(first_round, options.rounds)
         for round_number, first in product(rounds, (0, 1)):
             status = manager.play_game(options.deal, first)
-            logger.debug(
-                "Deal %s: %s %d - %d %s",
-                deal_number(deal),
-                pair[0],
-                status.score(0),
-                status.score(1),
-                pair[1],
-            )
+            scores = (status.score(0), status.score(1))
+            _log_result(deal, pair, scores, round_number, first)
             games.append(
                 {
                     "round": round_number,
@@ -399,12 +437,26 @@ def play_matches(
         len(to_play),
         jobs,
     )
+    # The results of the matches already played are shown all the same
+    for match in matches:
+        if _rounds_saved(match) < match.options.rounds:
+            continue
+        played_on = datetime.fromisoformat(match.saved["played"])
+        logger.debug(
+            "Not starting deal %s: %s vs. %s (played on %s)",
+            deal_number(match.results.deal),
+            *sorted(match.sides),
+            f"{played_on:%Y-%m-%d %H:%M}",
+        )
+        _log_saved(match, match.options.rounds)
 
     def play_one(slot: int, match: _Match) -> dict:
         sides, deal = match.sides, match.results.deal
         first_round = _rounds_saved(match)
-        # When the match starts
-        logger.info("Starting deal %s: %s vs. %s", deal_number(deal), *sorted(sides))
+        # When the match starts, with the results of the rounds already saved
+        logger.debug("Starting deal %s: %s vs. %s", deal_number(deal), *sorted(sides))
+        if first_round:
+            _log_saved(match, first_round)
         view = play_match(
             sides,
             (paths[sides[0]], paths[sides[1]]),
