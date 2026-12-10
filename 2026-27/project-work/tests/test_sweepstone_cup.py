@@ -1015,7 +1015,7 @@ def test_qualify_twice_plays_no_game(
     with caplog.at_level(logging.INFO, logger="sweepstone"):
         assert run(*argv) == 0
     # All the results are already there: no game is played, nothing written
-    assert "0 matches to play" in caplog.text
+    assert "0 to play" in caplog.text
     assert "done" not in caplog.text
     assert [path.stat().st_mtime_ns for path in files] == before
     # And the outcome is the same
@@ -1047,13 +1047,21 @@ def test_play_keeps_the_games_of_a_player_renamed_by_a_conflict(
     [renamed] = [name for name, team in players.items() if team == ["alpha"]]
     assert renamed.startswith(f"{SMALLEST} (conflict_0x")
     caplog.clear()
-    with caplog.at_level(logging.INFO, logger="sweepstone"):
-        assert run("play", "-v") == 0
+    with caplog.at_level(logging.DEBUG, logger="sweepstone"):
+        assert run("play", "-vv") == 0
     # On each deal, Greedor against alpha is already played, whatever the
     # NAME of alpha, and against gamma by the qualification: only alpha
     # against gamma is new
-    assert "2 matches to play" in caplog.text
-    assert "4 already played" in caplog.text
+    assert "6 matches: 4 already played, 2 to play" in caplog.text
+    # Their games are shown by the NAMEs in submissions.json, not by the
+    # NAME both have in their code
+    games = [
+        record.getMessage()
+        for record in caplog.records
+        if re.fullmatch(r".+ -?\d+ - -?\d+ .+", record.getMessage())
+    ]
+    assert len(games) == 4
+    assert all(game.count(f"{SMALLEST} (conflict_0x") == 2 for game in games)
 
 
 def test_qualify_with_only_the_player_to_beat(

@@ -83,8 +83,8 @@ class MatchRunner:
     paths : tuple[Path, Path]
         The submissions playing on side 0 and side 1.
     names : list[str]
-        The `NAME` of each player, or the name of its directory if it can't be
-        loaded.
+        The label of each side, if given; else the `NAME` of its player, or
+        the name of its directory if it can't be loaded.
     stats : tuple[defaultdict[str, list[Stats]], ...]
         For each side, the `Stats` of each call, listed by method.
 
@@ -181,7 +181,9 @@ class MatchRunner:
             self._is_disabled[side] = True
             self._start_problems[side] = f"can't start ({problem})"
             return
-        self.names[side] = reply.result[0]
+        # The label, the NAME in submissions.json, may differ from the NAME
+        # of the code, as after a conflict
+        self.names[side] = self.labels[side] or reply.result[0]
         self._hosts[side] = host
 
     def _stop(self, side: int) -> None:

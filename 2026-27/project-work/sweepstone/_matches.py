@@ -361,10 +361,11 @@ def play_matches(
             )
     to_play = [m for m in matches if _rounds_saved(m) < m.options.rounds]
     logger.info(
-        "%d matches to play, %d at a time; %d already played",
+        "%d matches: %d already played, %d to play, %d at a time",
+        len(matches),
+        len(matches) - len(to_play),
         len(to_play),
         jobs,
-        len(matches) - len(to_play),
     )
 
     def play_one(slot: int, match: _Match) -> dict:
