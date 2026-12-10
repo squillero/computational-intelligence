@@ -1042,7 +1042,7 @@ def test_qualify_twice_plays_no_game(
         assert run(*argv) == 0
     # All the results are already there: no game is played, nothing written
     assert "0 to play" in caplog.text
-    assert "done" not in caplog.text
+    assert " vs. " not in caplog.text
     assert [path.stat().st_mtime_ns for path in files] == before
     # And the outcome is the same
     second = Qualification.load(tmp_path / "deals")

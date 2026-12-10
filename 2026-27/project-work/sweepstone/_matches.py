@@ -376,6 +376,8 @@ def play_matches(
     def play_one(slot: int, match: _Match) -> dict:
         sides, deal = match.sides, match.results.deal
         first_round = _rounds_saved(match)
+        # When the match starts
+        logger.info("Deal %s: %s vs. %s", deal, *sorted(sides))
         view = play_match(
             sides,
             (paths[sides[0]], paths[sides[1]]),
@@ -388,7 +390,6 @@ def play_matches(
         if match.saved is not None:
             record = _join(match.saved, record, first_round)
         match.results.put(record)
-        logger.info("Deal %s: %s vs. %s, done", deal, *sorted(sides))
         return record
 
     with Slots(jobs) as slots:
