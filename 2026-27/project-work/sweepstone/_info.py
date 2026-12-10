@@ -39,7 +39,7 @@ def show_players(qualification: Qualification) -> None:
 
     The submissions that can't be loaded, and so are no player, come last,
     by the name of their directory, with the NAME in their code, read
-    without running it (see `declared_name`), or `UNKNOWN_NAME`.
+    without running it (see `declared_name`), or `UNKNOWN_NAME`; both in italics.
     """
 
     Console().print(_players_table(qualification, "Players", scores=False))
@@ -83,8 +83,9 @@ def _players_table(qualification: Qualification, title: str, scores: bool) -> Ta
             row += [f"{total:,}" for total in totals] if totals else ["", ""]
         table.add_row(*row, _qualified(name, qualification))
     for submission in sorted(qualification.rejected):
-        # No id: it is no player
-        row = ["", Text(_rejected_name(submission, qualification)), Text(submission)]
+        # No id, and the name and submission in italics: it is no player
+        name = Text(_rejected_name(submission, qualification), style="italic")
+        row = ["", name, Text(submission, style="italic")]
         table.add_row(*row, *(["", ""] if scores else []), NOT_QUALIFIED)
     return table
 
