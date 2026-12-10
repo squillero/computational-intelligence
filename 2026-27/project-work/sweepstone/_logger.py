@@ -12,15 +12,15 @@ from rich.console import ConsoleRenderable
 from rich.logging import RichHandler
 from rich.text import Text
 
-# The colors of the NAMEs above the lines of the players, bright enough for
-# dark and light terminals; each player gets one from its NAME
+# The colors of the players, for their bars in the ranking, bright enough for
+# dark and light terminals, and no yellow, which is hard to read on light
+# ones; each player gets one from its NAME
 PLAYER_COLORS = (
     "bright_cyan",
     "bright_magenta",
     "spring_green1",
     "orange1",
     "deep_sky_blue1",
-    "gold1",
     "hot_pink",
     "medium_purple1",
     "chartreuse1",
@@ -53,19 +53,25 @@ def _make_logger(level: logging._Level | str) -> logging.Logger:
     return logging.getLogger("sweepstone")
 
 
+def player_color(name: str) -> str:
+    """Returns the color of the player called `name`, always the same."""
+    return PLAYER_COLORS[zlib.crc32(name.encode()) % len(PLAYER_COLORS)]
+
+
 def log_player_output(name: str, lines: Iterable[str]) -> None:
     """Logs lines written by a player, at DEBUG, as one multi-line entry.
 
-    The first line is `NAME's output:`, with NAME in its color; the lines of
-    the player follow, one below the other, in their own colors.
+    The first line is `NAME's output:`, with NAME in bold, without color; the
+    lines of the player follow, one below the other, in italics and in their
+    own colors.
     """
 
     lines = list(lines)
-    color = PLAYER_COLORS[zlib.crc32(name.encode()) % len(PLAYER_COLORS)]
-    text = Text.assemble((name, f"bold {color}"), "'s output:")
+    text = Text.assemble((name, "bold"), "'s output:")
     for line in lines:
         text.append("\n")
-        text.append_text(Text.from_ansi(line))
+        # Italics under the colors of the player, which keep their own
+        text.append_text(Text.from_ansi(line, style="italic"))
     sweepstone_logger.debug(
         "%s's output:\n%s", name, "\n".join(lines), extra={"rich_text": text}
     )
