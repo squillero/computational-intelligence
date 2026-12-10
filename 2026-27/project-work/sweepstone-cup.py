@@ -17,9 +17,10 @@ games. `init`, before them, writes it, to edit.
   qualify       plays each submission against the player to beat, Greedor by
                 default, on the first 5 deals, and writes the players, their
                 submissions, and the competitors in deals/submissions.json
-  players       lists the players, by NAME, with their ids, their
+  info          lists the players, by NAME, with their ids, their
                 submissions, and who qualified, as deals/submissions.json
-                holds them
+                holds them; --qualify and --disqualify change who runs;
+                --player shows a player, with all its games
   play          plays, on each deal, all the matches between the competitors,
                 and writes their results in deals/D/results.json, by the
                 signatures of the code of the players, not their NAMEs;
@@ -66,9 +67,10 @@ from sweepstone._deals import (
     save_settings,
     warn_if_random,
 )
+from sweepstone._info import show_player, show_players, show_qualification
 from sweepstone._logger import sweepstone_logger as logger
 from sweepstone._options import Directories, Options
-from sweepstone._qualification import Qualification, qualify, show_players
+from sweepstone._qualification import change_competitors, qualify
 
 INIT_SEEDS = 2**32  # init draws its seed below it: random, but then fixed
 
@@ -264,12 +266,12 @@ Jobs = Annotated[
 def show_common_options(ctx: typer.Context) -> None:
     """Prints the box of the options of all the commands, as each command does.
 
-    The options are those of `players`, which has no others; `ctx` is that of
+    The options are those of `info`, in their panel; `ctx` is that of
     the top level. The box is drawn by typer, with its private functions.
     """
 
-    command = ctx.command.get_command(ctx, "players")
-    command_ctx = typer.Context(command, info_name="players", parent=ctx)
+    command = ctx.command.get_command(ctx, "info")
+    command_ctx = typer.Context(command, info_name="info", parent=ctx)
     params = [
         param
         for param in command.get_params(command_ctx)
@@ -442,19 +444,12 @@ def qualify_command(
     everyone: Annotated[
         bool,
         typer.Option(
-            "--all",
+            "--no-qualifier",
             help=(
                 "Let all the submissions that can be loaded run, whatever their "
                 "score, the player to beat included, which also plays against "
                 "itself."
             ),
-        ),
-    ] = False,
-    explain: Annotated[
-        bool,
-        typer.Option(
-            "--explain",
-            help="After the table, tell why each player can run, or can't.",
         ),
     ] = False,
     max_time_load: MaxTimeLoad = None,
@@ -481,18 +476,44 @@ def qualify_command(
             max_memory=max_memory,
             max_cpu=max_cpu,
         )
-        qualify(
-            settings.directories,
-            settings.qualifier,
-            options,
-            jobs,
-            everyone,
-            explain,
+        qualification = qualify(
+            settings.directories, settings.qualifier, options, jobs, everyone
         )
+        show_qualification(qualification)
 
 
-@app.command("players", cls=_Command)
-def players_command(
+@app.command("info", cls=_Command)
+def info_command(
+    qualified: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--qualify",
+            metavar="PLAYER",
+            show_default=False,
+            help="Let PLAYER run, whatever its score, until the next qualify.",
+        ),
+    ] = None,
+    disqualified: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--disqualify",
+            metavar="PLAYER",
+            show_default=False,
+            help="Keep PLAYER out, whatever its score, until the next qualify.",
+        ),
+    ] = None,
+    player: Annotated[
+        str | None,
+        typer.Option(
+            "--player",
+            metavar="PLAYER",
+            show_default=False,
+            help=(
+                "Show PLAYER, by id, NAME, or submission, with all its games "
+                "and why it forfeited, instead of the list."
+            ),
+        ),
+    ] = None,
     verbose: Verbose = 0,
     debug: Debug = False,
     quiet: Quiet = False,
@@ -502,7 +523,13 @@ def players_command(
     common = common_options(verbose, debug, quiet, configuration)
     with _errors_reported():
         settings = read_settings(common)
-        show_players(Qualification.load(settings.directories.deals))
+        qualification = change_competitors(
+            settings.directories.deals, qualified or (), disqualified or ()
+        )
+        if player is None:
+            show_players(qualification)
+        else:
+            show_player(settings.directories.deals, qualification, player)
 
 
 @app.command("play", cls=_Command)

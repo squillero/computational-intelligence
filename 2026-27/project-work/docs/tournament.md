@@ -49,7 +49,7 @@ The project work is worth up to 12 points:
 - up to 6 points for the position of the player in the ranking, relative to the other players;
 - up to 6 points for the ideas behind the player, as described in the individual report.
 
-A player that does not beat *Greedor the Collector* (see [greedor.md](greedor.md)) over 10 games, one round on each of the first 5 deals of the pool, is **excluded**, as if it had never been submitted. As in the competition, a player that forfeits twice, on two of these deals, is excluded too, whatever its score: it plays no more deals. *Greedor the Collector* itself is not ranked.
+A player that does not beat *Greedor the Collector* (see [greedor.md](greedor.md)) over 10 games, one round on each of the first 5 deals of the pool, is **excluded**, as if it had never been submitted. As in the competition, a player that forfeits twice, on two of these deals, is excluded too, whatever its score, even though it plays all its games. *Greedor the Collector* itself is not ranked.
 
 `uv run sweepstone-cup.py qualify` plays each submission in `submissions/` against *Greedor the Collector*, as in the qualification, and lists those that qualify, once the configuration and the deals are ready (see [submission.md](submission.md#3-check-the-player)).
 

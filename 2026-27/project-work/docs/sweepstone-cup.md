@@ -12,8 +12,8 @@ Every command but `init` reads the configuration, `sweepstone.json` or the file 
 
 - `init` writes the configuration, with the defaults, a random seed, and the options given.
 - `prepare-deal` adds one deal, of the size given, to the pool; run it once for each deal.
-- `qualify` plays each submission against the player to beat on the first 5 deals, and lists who can run in the competition.
-- `players` lists the players, by `NAME`, with their ids, their submissions, and who qualified for the competition.
+- `qualify` plays each submission against the player to beat on the first 5 deals, and lists who qualified for the competition, as `info` does, with the scores of the qualification.
+- `info` lists the players, by `NAME`, with their ids, their submissions, and who qualified for the competition, or, with `--player`, shows a player with all its games; with `--qualify` or `--disqualify`, it changes who runs, by hand.
 - `play` plays, on each deal, all the matches between the competitors, or only those of some deals or players.
 - `rank` prints the ranking.
 - `help` shows the help, as `--help`, or, with the name of a command, that of the command.
@@ -86,12 +86,11 @@ Adds a deal to the pool, in `deals/D/deal.json`. `--rounds` and `--debug-mode`, 
 
 ### `qualify`
 
-Plays each submission against the player to beat, one round on each of the first 5 deals, in order. As in the competition, a player that forfeits on two deals plays no more, and can't run, whatever its score. A directory of the submissions whose name starts with `_`, such as `submissions/_draft`, is not a submission: it is ignored, and `-v` says so. The limits given override those of the configuration for this run.
+Plays each submission against the player to beat, one round on each of the first 5 deals. As in the competition, a player that forfeits on two deals can't run, whatever its score; it plays all its games anyway. A directory of the submissions whose name starts with `_`, such as `submissions/_draft`, is not a submission: it is ignored, and `-v` says so. The limits given override those of the configuration for this run.
 
 | Option | Content |
 | --- | --- |
-| `--all` | Lets all the submissions that can be loaded run, whatever their score, the player to beat included, which also plays the qualification against itself. |
-| `--explain` | After the table, which tells only who can run and who can't, tells why: a line for each player, *NAME* **can run** or **cannot run**, then the reason, such as its scores, why it can't be loaded, or the submission disabled, and, if it forfeited, how many times, *forfeited once* or *forfeited twice*, then why, on a line for each time. The players that can run come first. |
+| `--no-qualifier` | Lets all the submissions that can be loaded run, whatever their score, the player to beat included, which also plays the qualification against itself. |
 | `--max-time-load SECONDS` | The time to load a player, `__init__` included. |
 | `--max-time-game-start SECONDS` | The time of `game_start`. |
 | `--max-time-play SECONDS` | The time of each move. |
@@ -99,9 +98,17 @@ Plays each submission against the player to beat, one round on each of the first
 | `--max-cpu N` | The CPUs of each player. |
 | `--jobs N` | The matches run in parallel (default: as many as the CPUs allow). |
 
-### `players`
+### `info`
 
-Lists the players of `deals/submissions.json`, written by `qualify`: the id of each, a number, then its `NAME`, its submissions, and whether it is qualified to run in the competition: a green ✔ or a red ✘. The player to beat is marked with a yellow `*`, explained under the table. The submissions that can't be loaded come last, with a ✘ and no id, under the `NAME` written in their code, if it can be read, or *Unknown soldier*. `play --player` takes a player by its id, its `NAME`, or one of its submissions. The ids are 1, 2, … in the order of the `NAME`s, so they change only when `qualify` finds other players; the submissions that can't be loaded have none. It takes only the options of all the commands.
+Lists the players of `deals/submissions.json`, written by `qualify`: the id of each, a number, then its `NAME`, its submissions, and whether it is qualified to run in the competition: a green ✔ or a red ✘. The player to beat is marked with a yellow `*`, explained under the table. The submissions that can't be loaded come last, with a ✘ and no id, under the `NAME` written in their code, if it can be read, or *Unknown soldier*. `play --player` takes a player by its id, its `NAME`, or one of its submissions. The ids are 1, 2, … in the order of the `NAME`s, written by `qualify` in `deals/submissions.json`, so they change only when `qualify` finds other players; the submissions that can't be loaded have none. Every table of players, those of `qualify` and `rank` too, starts with the id, the player, and its submission.
+
+`--qualify` and `--disqualify` change who runs, by hand, whatever the scores: they write the change in `deals/submissions.json`, keeping the previous one, as `qualify` does, and then show the players. The change lasts until `qualify` runs again, which decides anew from the scores.
+
+| Option | Content |
+| --- | --- |
+| `--qualify PLAYER` | Lets `PLAYER`, by id, `NAME`, or submission, run in the competition; give it once for each player. |
+| `--disqualify PLAYER` | Keeps `PLAYER`, by id, `NAME`, or submission, out of the competition; give it once for each player. |
+| `--player PLAYER` | Shows `PLAYER`, by id, `NAME`, or submission, instead of the list: its id, `NAME`, submissions, whether it qualified, its score in the qualification, and why it can't run, if so; then each game saved for it, on every deal and against every other player, the qualifying ones included, with the round, who moved first, the two scores, `na` for a side that forfeited, and, in the notes, why, as *Forfeited: …* or *Opponent forfeited: …*; last, a table with its games, points, deals forfeited, and the mean and longest time of its moves, over all those games. For a submission that can't be loaded, why. |
 
 ### `play`
 
@@ -110,7 +117,7 @@ Plays all the matches between the competitors, on all the deals, or only those c
 | Option | Content |
 | --- | --- |
 | `--deal D` | Restricts the matches to those on deal `D`, such as `007` or `7`; give it once for each deal (default: all the deals). |
-| `--player PLAYER` | Restricts the matches to those of the competitor `PLAYER`, by id, `NAME`, or submission, as `players` lists them (a `NAME` wins over an id, and an id over a submission), against all the others; given twice, only the match between the two (default: all the competitors). |
+| `--player PLAYER` | Restricts the matches to those of the competitor `PLAYER`, by id, `NAME`, or submission, as `info` lists them (a `NAME` wins over an id, and an id over a submission), against all the others; given twice, only the match between the two (default: all the competitors). |
 | `--force` | Plays the matches even if already played, from the first round: those chosen with `--deal` and `--player`, or all of them. |
 | `--max-time-load SECONDS` | The time to load a player, `__init__` included. |
 | `--max-time-game-start SECONDS` | The time of `game_start`. |
@@ -121,8 +128,8 @@ Plays all the matches between the competitors, on all the deals, or only those c
 
 ### `rank`
 
-Prints the ranking, titled with the day of the most recent result it uses, such as *Sweepstone Competition on Wednesday, December 9 2026*.
+Prints the ranking, titled with the day of the most recent result it uses, such as *Sweepstone Competition on Wednesday, December 9 2026*: the id, the `NAME`, and the points of each player, by points. The other figures of a player, such as its games, its forfeits, and the times of its moves, are shown by `info --player`.
 
 | Option | Content |
 | --- | --- |
-| `--bar` | Draw the points of the players as a bar graph, not a table: each player, its points, and a bar in its color, the longest filling the terminal. |
+| `--bar` | Adds a bar to each player, in its color, as long as its points, the longest filling the terminal. |

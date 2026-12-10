@@ -12,10 +12,6 @@ from dataclasses import dataclass, fields
 from datetime import datetime
 from pathlib import Path
 
-from rich.console import Console
-from rich.table import Table
-from rich.text import Text
-
 from sweepstone._deals import (
     find_deals,
     has_deals,
@@ -36,23 +32,21 @@ from sweepstone._signature import (
 __all__ = [
     "Qualification",
     "Submission",
+    "change_competitors",
     "find_submissions",
     "group_by_name",
     "qualify",
     "qualifying_totals",
-    "show_players",
 ]
 
 QUALIFYING_DEALS = 5
 # A player that forfeits on this many deals is out, as in the competition
 MAX_FORFEITS = 2
 SUBMISSIONS_FILE = "submissions.json"
-# The NAME shown for a submission whose player has none that can be read
-UNKNOWN_NAME = "Unknown soldier"
-# After the NAME of the qualifier, in `players`
-QUALIFIER_MARK = Text("*", style="bold bright_yellow")
-# Whether a player is qualified, in `players`
+# Whether a player is qualified, in the tables of qualify and info
 QUALIFIED, NOT_QUALIFIED = "[green]✔[/green]", "[red]✘[/red]"
+# Why a player disqualified with `info --disqualify` can't run
+DISQUALIFIED = "disqualified by hand"
 
 
 @dataclass
@@ -72,6 +66,8 @@ class Qualification:
     # Each player that can be loaded, with its submissions, which are the
     # same code
     players: dict[str, list[str]]
+    # The id of each player, a number, 1, 2, ..., by NAME
+    ids: dict[str, int]
     # The signature of the code of each submission (see `signature`)
     signatures: dict[str, str]
     # The NAMEs of the players that take part in the competition
@@ -119,12 +115,9 @@ class Qualification:
         return self.players[player]
 
     def player_ids(self) -> dict[str, str]:
-        """Returns the NAME of each player, by its id: 1, 2, ..., by NAME.
-
-        The ids are numbers, as text, and change only with the players.
-        """
-
-        return {str(n): name for n, name in enumerate(sorted(self.players), 1)}
+        """Returns the NAME of each player, by its id, as text, in order."""
+        order = sorted(self.ids.items(), key=lambda item: item[1])
+        return {str(id_): name for name, id_ in order}
 
     def player_name(self, player: str) -> str:
         """Returns the NAME of `player`, given by its NAME, id, or submission.
@@ -196,15 +189,12 @@ def find_submissions(
     options: Options,
     jobs: int = 1,
     problems: dict[str, str] | None = None,
-    ignored: dict[str, str] | None = None,
 ) -> dict[str, Submission]:
     """Returns each submission that can be loaded, by id.
 
     The id of a submission is the name of its directory; the other files in
     the directory are for the player's own use. A directory whose name starts
-    with `_` is not a submission: it is ignored, said so with -v, and goes in
-    `ignored`, if given, with the NAME of its player, read without running
-    it (see `declared_name`). The
+    with `_` is not a submission: it is ignored, and said so with -v. The
     submissions that can't be loaded are left out, and why goes in
     `problems`, if given. What a submission writes while loaded goes on the
     screen only with -vv, under its id.
@@ -214,9 +204,6 @@ def find_submissions(
     for path in sorted(directory.glob(f"*/{PLAYER_FILE}")):
         if _is_ignored(path.parent):
             logger.info("Ignoring %s: its name starts with '_'", path.parent)
-            if ignored is not None:
-                directory = path.parent.name
-                ignored[directory] = declared_name(path) or directory
         else:
             paths.append(path)
     with Slots(jobs) as slots:
@@ -226,7 +213,7 @@ def find_submissions(
         if problem is None:
             submissions[path.parent.name] = Submission(path, name)
         else:
-            # The reason is in the table only with --explain
+            # The reason is in submissions.json, and in info --player
             logger.info("Can't load %s (%s)", path, problem)
             if problems is not None:
                 problems[path.parent.name] = problem
@@ -334,7 +321,6 @@ def qualify(
     options: Options,
     jobs: int | None = None,
     everyone: bool = False,
-    explain: bool = False,
 ) -> Qualification:
     """Plays each player against the qualifier on the first deals.
 
@@ -348,13 +334,13 @@ def qualify(
     same NAME but different code are renamed (see `group_by_name`). A player
     takes part in the competition if its total score is higher than the
     qualifier's. As in the competition, a player that forfeits on two deals
-    is out: it plays no more deals, and it can't take part, whatever its
+    is out: it plays all its games, but it can't take part, whatever its
     score. With `everyone`, all the players that can be loaded take
     part, the qualifier included, which then also plays against itself.
-    Prints who can run and who can't, and, with `explain`, why; then it
-    writes `submissions.json`, in the directory of the deals, with the
+    It writes `submissions.json`, in the directory of the deals, with the
     players and their submissions, the signature of each submission, and
-    the competitors, for `play` and `rank`.
+    the competitors, for `play` and `rank`, and returns it, to print (see
+    `show_qualification`).
 
     The qualifying matches are saved in the directories of their deals, as
     those of the competition, and played only once (see `play_matches`):
@@ -385,10 +371,8 @@ def qualify(
     # The submissions are loaded with the options of the first deal
     first_options = load_deal(deal_dirs[0], options)
     jobs = jobs or max_parallel_matches(first_options)
-    problems, ignored = dict(), dict()
-    submissions = find_submissions(
-        submissions_dir, first_options, jobs, problems, ignored
-    )
+    problems = dict()
+    submissions = find_submissions(submissions_dir, first_options, jobs, problems)
     qualifier_id = _find_qualifier(submissions, qualifier, submissions_dir, problems)
     # The qualifier plays against the others
     qualifier_path = submissions.pop(qualifier_id).path
@@ -427,29 +411,22 @@ def qualify(
         by_name[copy] = by_name[qualifier]
         pairs.append((copy, qualifier))
     results = Results()
-    # The deals each player forfeited on, with why, one reason for each game
-    forfeits: dict[str, dict[str, list[str]]] = defaultdict(dict)
-    for deal_dir in deal_dirs:
-        # As in the competition, a player that forfeited on two deals is out:
-        # it plays no more
-        playing = [p for p in pairs if len(forfeits[p[0]]) < MAX_FORFEITS]
-        for result in play_matches(
-            playing, [deal_dir], paths, options, jobs, signatures=by_name, rounds=1
-        ):
-            results.add(result)
-            # The other player: the qualifier's copy, in the match against it
-            [name] = set(result["players"]) - {qualifier} or {qualifier}
-            for game in result["games"]:
-                if name in game["forfeited"]:
-                    reasons = forfeits[name].setdefault(result["deal"], list())
-                    if reason := game.get("reasons", dict()).get(name):
-                        reasons.append(reason)
+    # The deals each player forfeited on: all its games are played anyway
+    forfeits: dict[str, set[str]] = defaultdict(set)
+    for result in play_matches(
+        pairs, deal_dirs, paths, options, jobs, signatures=by_name, rounds=1
+    ):
+        results.add(result)
+        # The other player: the qualifier's copy, in the match against it
+        [name] = set(result["players"]) - {qualifier} or {qualifier}
+        if any(name in game["forfeited"] for game in result["games"]):
+            forfeits[name].add(result["deal"])
 
     deals = [d.name for d in deal_dirs]
     scores = qualifying_totals(results.games, qualifier, deals)
     if everyone:
         scores[qualifier] = scores.pop(copy)
-        forfeits[qualifier] = forfeits.pop(copy)
+        forfeits[qualifier] = forfeits.pop(copy, set())
     competitors = [qualifier] if everyone else list()
     excluded = dict()
     for name in sorted(teams):
@@ -463,6 +440,7 @@ def qualify(
             excluded[name] = f"does not beat {qualifier} ({total} - {other})"
     players = teams | {qualifier: [qualifier_id]}
     qualification = Qualification(
+        ids={name: id_ for id_, name in enumerate(sorted(players), 1)},
         qualifier=qualifier,
         submissions=str(submissions_dir),
         deals=deals,
@@ -474,7 +452,6 @@ def qualify(
         qualification=dict(sorted(scores.items())),
     )
     qualification.save(deals_dir)
-    show_qualification(qualification, explain, ignored, forfeits)
     return qualification
 
 
@@ -501,6 +478,62 @@ def _find_qualifier(
             "the NAME of the others"
         )
     return found[0]
+
+
+def change_competitors(
+    deals_dir: Path,
+    qualified: Iterable[str] = (),
+    disqualified: Iterable[str] = (),
+) -> Qualification:
+    """Lets some players run in the competition, and keeps others out, by hand.
+
+    The players are given by NAME, id, or submission (see `player_name`).
+    The change is written in `submissions.json`, the previous one kept, as
+    `qualify` does, and lasts until `qualify` runs again. A player
+    disqualified goes in `excluded`, as `DISQUALIFIED`, but the qualifier,
+    which is not a competitor unless let in. Returns the qualification.
+
+    Raises
+    ------
+    ValueError
+        If a player is unknown, or both qualified and disqualified.
+    """
+
+    qualification = Qualification.load(deals_dir)
+    names = dict()
+    for given, chosen in (("qualified", qualified), ("disqualified", disqualified)):
+        names[given] = {qualification.player_name(player) for player in chosen}
+        if unknown := names[given] - qualification.players.keys():
+            rejected = unknown & qualification.rejected.keys()
+            hint = "; a submission that can't be loaded is no player"
+            hint = hint if rejected else ""
+            raise ValueError(
+                f"Not a player: {', '.join(repr(p) for p in sorted(unknown))}; "
+                f"use the id, NAME, or submission of a player, as the command "
+                f"info lists them{hint}"
+            )
+    if both := names["qualified"] & names["disqualified"]:
+        raise ValueError(
+            f"Both qualified and disqualified: {', '.join(sorted(both))}; choose one"
+        )
+    competitors = set(qualification.competitors)
+    if (competitors | names["qualified"]) - names["disqualified"] == competitors:
+        logger.info("Nothing to change in the competitors")
+        return qualification
+    for name in names["qualified"]:
+        competitors.add(name)
+        qualification.excluded.pop(name, None)
+        logger.info("Qualified %s by hand", name)
+    for name in names["disqualified"]:
+        competitors.discard(name)
+        if name != qualification.qualifier:
+            qualification.excluded[name] = DISQUALIFIED
+        logger.info("Disqualified %s by hand", name)
+    qualification.competitors = sorted(competitors)
+    qualification.excluded = dict(sorted(qualification.excluded.items()))
+    back_up_qualification(deals_dir)
+    qualification.save(deals_dir)
+    return qualification
 
 
 def back_up_qualification(deals_dir: Path) -> None:
@@ -546,147 +579,3 @@ def qualifying_totals(
             other + result.scores[1 - side],
         )
     return totals
-
-
-def show_qualification(
-    qualification: Qualification,
-    explain: bool = False,
-    ignored: dict[str, str] | None = None,
-    forfeits: dict[str, dict[str, list[str]]] | None = None,
-) -> None:
-    """Prints who can run in the competition, and who can't.
-
-    With `explain`, a line for each follows the table, with the reason:
-    first the players that can run, then those that can't, by NAME, and the
-    submissions that can't be loaded, by the name of their directory. The
-    submissions in `ignored`, disabled as their directories start with `_`,
-    come last, by the NAME of their player. `forfeits` gives the deals each
-    player forfeited on, with why, one reason for each game: how many times
-    it forfeited, then, under its line, the reason of each time.
-    """
-
-    qualifier = qualification.qualifier
-    table = Table(title=f"Qualification against {qualifier}")
-    for column in ("Submission", "Player", "Score", qualifier, "Outcome"):
-        justify = "right" if column in ("Score", qualifier) else "left"
-        table.add_column(column, justify=justify)
-    names = {s: name for name, team in qualification.players.items() for s in team}
-    for submission in sorted(names.keys() | qualification.rejected.keys()):
-        name = names.get(submission, "")
-        total, other = qualification.qualification.get(name, ("", ""))
-        shown = f"{name} (qualifier)" if name == qualifier else name
-        if submission in qualification.rejected or name in qualification.excluded:
-            # The reasons only with --explain
-            outcome = "[red]can't run[/red]"
-        elif name in qualification.competitors:
-            outcome = "[green]can run[/green]"
-        else:
-            # The qualifier, when it does not take part
-            continue
-        table.add_row(submission, shown, str(total), str(other), outcome)
-    console = Console()
-    console.print(table)
-    if explain:
-        for line in _explanations(qualification, ignored or dict(), forfeits or dict()):
-            # A line each, however long
-            console.print(line, highlight=False, soft_wrap=True)
-
-
-def show_players(qualification: Qualification) -> None:
-    """Prints the players, by NAME, with their ids, submissions, and who qualified.
-
-    The id of a player, a number, stands for its NAME in `play --player`.
-    Qualified is a green tick for the competitors, a red cross for the
-    others, and for the submissions that can't be loaded. The qualifier is
-    marked with `QUALIFIER_MARK`, which a note under the table
-    explains.
-
-    The submissions that can't be loaded, and so are no player, come last,
-    by the name of their directory, with the NAME in their code, read
-    without running it (see `declared_name`), or `UNKNOWN_NAME`.
-    """
-
-    table = Table(
-        title="Players",
-        caption=Text.assemble(QUALIFIER_MARK, " the qualifier"),
-        caption_justify="left",
-    )
-    table.add_column("Id", justify="right")
-    for column in ("Player", "Submission"):
-        table.add_column(column)
-    table.add_column("Qualified", justify="center")
-    for id_, name in qualification.player_ids().items():
-        qualified = name in qualification.competitors
-        # As text, not markup: a NAME may hold brackets
-        shown = Text(name)
-        if name == qualification.qualifier:
-            shown.append_text(QUALIFIER_MARK)
-        table.add_row(
-            id_,
-            shown,
-            Text(", ".join(qualification.players[name])),
-            QUALIFIED if qualified else NOT_QUALIFIED,
-        )
-    for submission in sorted(qualification.rejected):
-        path = Path(qualification.submissions) / submission / PLAYER_FILE
-        name = declared_name(path) or UNKNOWN_NAME
-        # No id: it is no player
-        table.add_row("", Text(name), Text(submission), NOT_QUALIFIED)
-    Console().print(table)
-
-
-def _explanations(
-    qualification: Qualification,
-    ignored: dict[str, str],
-    forfeits: dict[str, dict[str, list[str]]],
-) -> list[Text]:
-    """Returns why each player can run, or can't, as `show_qualification` shows."""
-
-    qualifier = qualification.qualifier
-    can_run, cannot_run = list(), list()
-    for name in sorted(qualification.competitors):
-        total, other = qualification.qualification[name]
-        if name == qualifier:
-            reason = "the player to beat, let in by --all"
-        elif total > other:
-            reason = f"beats {qualifier} ({total} - {other})"
-        else:
-            reason = f"let in by --all ({total} - {other})"
-        reason += _forfeits(forfeits.get(name, dict()))
-        can_run.append(_explanation(name, True, reason))
-    for name in sorted(qualification.excluded):
-        # The scores, even of the players out for their forfeits
-        total, other = qualification.qualification[name]
-        beats = "beats" if total > other else "does not beat"
-        reason = f"{beats} {qualifier} ({total} - {other})"
-        reason += _forfeits(forfeits.get(name, dict()))
-        cannot_run.append(_explanation(name, False, reason))
-    for submission, reason in sorted(qualification.rejected.items()):
-        cannot_run.append(_explanation(submission, False, reason))
-    for directory, name in sorted(ignored.items(), key=lambda item: item[1]):
-        reason = Text.assemble("the submission ", (directory, "italic"), " is disabled")
-        cannot_run.append(_explanation(name, False, reason))
-    return can_run + cannot_run
-
-
-def _forfeits(deals: dict[str, list[str]]) -> str:
-    """Returns `; forfeited twice:`, then a reason for each time, or ``.
-
-    `deals` are the deals forfeited on, with why, one reason for each game;
-    each reason, that of the first game forfeited on its deal, goes on its
-    own line, after a tab.
-    """
-
-    if not deals:
-        return ""
-    times = {1: "once", 2: "twice"}.get(len(deals), f"{len(deals)} times")
-    # Saved before the reasons were, if missing
-    reasons = [whys[0] for whys in deals.values() if whys]
-    return "\n\t".join([f"; forfeited {times}" + ":" * bool(reasons), *reasons])
-
-
-def _explanation(name: str, can_run: bool, reason: str | Text) -> Text:
-    """Returns `name can run: reason`, or `name cannot run: reason`, styled."""
-
-    outcome = ("can run", "green") if can_run else ("cannot run", "red")
-    return Text.assemble((name, "italic"), " ", outcome, ": ", reason)

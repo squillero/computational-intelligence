@@ -80,6 +80,13 @@ def flags_of(command: str) -> set[str]:
     return {flag for param in options for flag in param.opts + param.secondary_opts}
 
 
+def summary_of(output: str) -> list[str]:
+    """Returns the row of the summary of `info --player`, as text."""
+    rows = output[output.index("┃ Games") :].splitlines()
+    [row] = [line for line in rows if line.startswith("│")]
+    return [cell.strip() for cell in row.split("│")[1:-1]]
+
+
 def run(*argv: str) -> int:
     """Runs `sweepstone-cup.py` with the arguments `argv`; returns the exit code."""
     result = CliRunner().invoke(cup.app, list(argv))
@@ -166,11 +173,14 @@ def test_options_of_each_command() -> None:
         "--seed",
     }
     assert flags_of("qualify") - COMMON_FLAGS == LIMIT_FLAGS | {
-        "--all",
-        "--explain",
+        "--no-qualifier",
         "--jobs",
     }
-    assert flags_of("players") == COMMON_FLAGS
+    assert flags_of("info") - COMMON_FLAGS == {
+        "--qualify",
+        "--disqualify",
+        "--player",
+    }
     assert flags_of("play") - COMMON_FLAGS == LIMIT_FLAGS | {
         "--deal",
         "--player",
@@ -712,10 +722,10 @@ def test_whole_competition(tmp_path: Path) -> None:
     assert [game["round"] for game in qualifying["games"]] == [0, 0]
     assert saved_match(deals / "000", greedor, idle) is not None
 
-    # With --all, all the loadable players run, Greedor included; the
+    # With --no-qualifier, all the loadable players run, Greedor included; the
     # qualifying matches already played are not played again, and only
     # Greedor against itself is new
-    assert run("qualify", "--all") == 0
+    assert run("qualify", "--no-qualifier") == 0
     assert saved_match(deals / "000", greedor, smallest) == qualifying
     assert saved_match(deals / "000", greedor, greedor) is not None
     qualification = Qualification.load(deals)
@@ -729,7 +739,7 @@ def test_whole_competition(tmp_path: Path) -> None:
     [old_list] = deals.glob("submissions-*.json")
     assert json.loads(old_list.read_text())["competitors"] == []
     # A third run keeps the second list, even within the same second
-    assert run("qualify", "--all") == 0
+    assert run("qualify", "--no-qualifier") == 0
     assert len(list(deals.glob("submissions-*.json"))) == 2
 
     assert run("play", "--jobs", "2") == 0
@@ -783,7 +793,7 @@ def test_same_name_with_different_code_is_renamed(tmp_path: Path) -> None:
     )
     # With -vv, what the players write is shown under their NAME: Greedor
     # calls ic()
-    result = CliRunner().invoke(cup.app, ["qualify", "--all", "--debug"])
+    result = CliRunner().invoke(cup.app, ["qualify", "--no-qualifier", "--debug"])
     assert result.exit_code == 0
     assert f"{GREEDOR_NAME}'s output:" in result.output
     assert "ic| " in result.output
@@ -947,35 +957,32 @@ def test_qualify_ignores_the_directories_starting_with_underscore(
     assert qualification.rejected == {}
 
 
-def test_qualify_explains_only_with_explain(tmp_path: Path) -> None:
-    submissions = make_submissions(tmp_path)
-    # Not a submission: ignored, but explained
-    shutil.copytree(submissions / "alpha", submissions / "_draft")
+def test_qualify_tells_only_who_can_run(tmp_path: Path) -> None:
+    make_submissions(tmp_path)
     assert run("prepare-deal", *SIZE, "--seed", "1") == 0
     # The table tells only who can run and who can't, not why
-    result = CliRunner().invoke(cup.app, ["qualify"])
+    result = CliRunner().invoke(cup.app, ["qualify", "--no-qualifier"])
     assert result.exit_code == 0
-    assert "can't run" in result.output
+    assert "✘" in result.output and "Qualified" in result.output
+    # The headings, maybe wrapped on more lines, joined
+    lines = [x.split("┃")[1:-1] for x in result.output.splitlines() if x[:1] == "┃"]
+    columns = [" ".join(" ".join(column).split()) for column in zip(*lines)]
+    assert columns[:3] == ["ID", "Player", "Submission"]
     assert "can't be loaded" not in result.output
-    assert "does not beat" not in result.output
-    # With --explain, a line for each, those that can run first
-    result = CliRunner().invoke(cup.app, ["qualify", "--all", "--explain"])
+    assert "no reply after" not in result.output
+    # info --player tells why: the idle player never moves, so it forfeited
+    # Wide enough for the reasons not to wrap
+    wide = {"COLUMNS": "200"}
+    result = CliRunner().invoke(cup.app, ["info", "--player", IDLE], env=wide)
     assert result.exit_code == 0
-    lines = [line.strip() for line in result.output.splitlines()]
-    can_run = [line for line in lines if " can run: " in line]
-    assert f"{GREEDOR_NAME} can run: the player to beat, let in by --all" in can_run
-    assert not any("[cached]" in line for line in lines)
-    # The idle player never moves: it forfeited on the only deal, and why
-    # follows, on the next line
-    [idle] = [line for line in can_run if line.startswith(f"{IDLE} can run")]
-    assert idle.endswith("; forfeited once:")
-    assert lines[lines.index(idle) + 1].startswith("play(): no reply after")
-    cannot_run = [line for line in lines if " cannot run: " in line]
-    assert len(cannot_run) == 2
-    assert cannot_run[0].startswith("delta cannot run: can't be loaded: ValueError")
-    # By the NAME of its player, read from its code
-    assert cannot_run[1] == f"{SMALLEST} cannot run: the submission _draft is disabled"
-    assert lines.index(cannot_run[0]) > max(lines.index(line) for line in can_run)
+    # Games, points, and deals forfeited
+    assert summary_of(result.output)[2] == "1"
+    assert "play(): no reply after" in result.output
+    # And why a submission is no player
+    result = CliRunner().invoke(cup.app, ["info", "--player", "delta"])
+    assert "is no player: can't be loaded: ValueError" in " ".join(
+        result.output.split()
+    )
 
 
 FAILING = """
@@ -995,15 +1002,14 @@ class Player(sweepstone.Player):
 """
 
 
-def test_qualify_stops_after_two_forfeited_deals(tmp_path: Path) -> None:
+def test_qualify_plays_all_the_games_after_two_forfeits(tmp_path: Path) -> None:
     submissions = make_submissions(tmp_path)
     (submissions / "failing").mkdir()
     (submissions / "failing/player.py").write_text(FAILING)
     for _ in range(3):
         assert run("prepare-deal", *SIZE, "--seed", "1") == 0
-    result = CliRunner().invoke(cup.app, ["qualify", "--all", "--explain"])
-    assert result.exit_code == 0
-    # As in the competition, out after two deals: never played the third
+    assert run("qualify", "--no-qualifier") == 0
+    # All the games are played, even after two forfeited deals
     qualification = Qualification.load(tmp_path / "deals")
     failing = qualification.signatures["failing"]
     deals = sorted((tmp_path / "deals").glob("*/results.json"))
@@ -1011,14 +1017,13 @@ def test_qualify_stops_after_two_forfeited_deals(tmp_path: Path) -> None:
         sum(failing in m["signatures"] for m in json.loads(p.read_text())["matches"])
         for p in deals
     ]
-    assert played == [1, 1, 0]
-    # Why, on a line for each time
-    lines = [line.strip() for line in result.output.splitlines()]
-    [line] = [x for x in lines if x.startswith("Always Failing can run")]
-    assert line.endswith("; forfeited twice:")
-    reasons = lines[lines.index(line) + 1 : lines.index(line) + 3]
-    assert reasons == ["play(): ValueError: failing on purpose"] * 2
-    # Without --all, out whatever its score
+    assert played == [1, 1, 1]
+    # Why, on a line for each deal
+    argv = ["info", "--player", "failing"]
+    result = CliRunner().invoke(cup.app, argv, env={"COLUMNS": "200"})
+    assert summary_of(result.output)[2] == "3"
+    assert result.output.count("play(): ValueError: failing on purpose") >= 3
+    # Without --no-qualifier, out whatever its score, as in the competition
     assert CliRunner().invoke(cup.app, ["qualify"]).exit_code == 0
     qualification = Qualification.load(tmp_path / "deals")
     assert "Always Failing" in qualification.excluded
@@ -1031,7 +1036,7 @@ def test_qualify_twice_plays_no_game(
     make_submissions(tmp_path)
     for _ in range(2):
         assert run("prepare-deal", *SIZE, "--seed", "1") == 0
-    argv = ["qualify", "-v", *(["--all"] if everyone else [])]
+    argv = ["qualify", "-v", *(["--no-qualifier"] if everyone else [])]
     assert run(*argv) == 0
     first = Qualification.load(tmp_path / "deals")
     files = sorted((tmp_path / "deals").glob(f"*/{RESULTS_FILE}"))
@@ -1062,13 +1067,13 @@ def test_play_keeps_the_games_of_a_player_renamed_by_a_conflict(
         shutil.copy(source, submissions / handle / "player.py")
     for _ in range(2):
         assert run("prepare-deal", *SIZE, "--seed", "1") == 0
-    assert run("qualify", "--all") == 0
+    assert run("qualify", "--no-qualifier") == 0
     assert run("play") == 0
     # Another player with the same NAME, but other code: alpha is renamed
     (submissions / "gamma").mkdir()
     code = (PROJECT / "tests/players/smallest.py").read_text("utf-8")
     (submissions / "gamma/player.py").write_text(code + "\nOTHER = 1\n", "utf-8")
-    assert run("qualify", "--all") == 0
+    assert run("qualify", "--no-qualifier") == 0
     players = Qualification.load(tmp_path / "deals").players
     [renamed] = [name for name, team in players.items() if team == ["alpha"]]
     assert renamed.startswith(f"{SMALLEST} (conflict_0x")

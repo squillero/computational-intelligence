@@ -31,6 +31,7 @@ __all__ = [
     "complete_rounds",
     "play_match",
     "play_matches",
+    "read_matches_of",
     "read_results",
 ]
 
@@ -429,3 +430,25 @@ def read_results(
                 view = _to_view(record, saved.deal, _sides(pair, signatures))
                 results.add(view, rounds)
     return results
+
+
+def read_matches_of(
+    deals_dir: Path, player: str, signatures: dict[str, str]
+) -> list[dict]:
+    """Returns the matches of `player` saved on all the deals, in order.
+
+    The players are known by their NAMEs; `signatures` gives the signature
+    of the code of each, which is all that finds their matches. Each match
+    is a view, as `play_match` returns it, with all the games saved, those
+    beyond the rounds of the deal too, against each other player, by NAME.
+    """
+
+    matches = list()
+    for deal_dir in find_deals(deals_dir):
+        saved = _DealResults(deal_dir)
+        for other in sorted(signatures.keys() - {player}):
+            pair = (player, other)
+            record = saved.get((signatures[player], signatures[other]))
+            if record is not None:
+                matches.append(_to_view(record, saved.deal, _sides(pair, signatures)))
+    return matches

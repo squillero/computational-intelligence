@@ -11,7 +11,6 @@ from datetime import date
 from itertools import combinations
 from pathlib import Path
 
-from rich import box
 from rich.console import Console, ConsoleOptions, RenderResult
 from rich.measure import Measurement
 from rich.table import Table
@@ -23,15 +22,13 @@ from sweepstone._logger import sweepstone_logger as logger
 from sweepstone._match_runner import max_parallel_matches
 from sweepstone._matches import (
     GameResult,
-    MoveTimes,
-    Results,
     play_matches,
     read_results,
 )
 from sweepstone._options import Options
 from sweepstone._qualification import MAX_FORFEITS, Qualification
 
-__all__ = ["Ranking", "compute_ranking", "play", "rank"]
+__all__ = ["Ranking", "compute_ranking", "play", "rank", "show_ranking"]
 
 
 @dataclass
@@ -97,7 +94,7 @@ def play(
         pairs = _chosen_pairs(pairs, chosen, set(paths))
     elif len(paths) < 2:
         logger.warning(
-            "%d competitors: no match to play; run qualify with --all to let "
+            "%d competitors: no match to play; run qualify with --no-qualifier to let "
             "all the players run",
             len(paths),
         )
@@ -137,7 +134,7 @@ def _chosen_pairs(
     if unknown := players - competitors:
         raise ValueError(
             f"Not a competitor: {', '.join(repr(p) for p in sorted(unknown))}; "
-            "use the NAME of a competitor, as the command players lists them"
+            "use the NAME of a competitor, as the command info lists them"
         )
     if len(players) > 2:
         raise ValueError(
@@ -205,7 +202,7 @@ def rank(deals_dir: Path, options: Options, *, bar: bool = False) -> Ranking:
     if not players:
         raise ValueError(
             f"No competitors in {deals_dir}: no player beats "
-            f"{qualification.qualifier}; run qualify with --all to let all the "
+            f"{qualification.qualifier}; run qualify with --no-qualifier to let all the "
             "players run"
         )
     games = [r for r in results.games if players.issuperset(r.players)]
@@ -237,10 +234,7 @@ def rank(deals_dir: Path, options: Options, *, bar: bool = False) -> Ranking:
         logger.warning(
             "Deals removed from the pool: %s", ", ".join(sorted(ranking.void_deals))
         )
-    if bar:
-        show_bars(ranking, day)
-    else:
-        show_ranking(ranking, results, qualification, day)
+    show_ranking(ranking, qualification, day, bar=bar)
     return ranking
 
 
@@ -251,59 +245,36 @@ def _title(day: date) -> str:
 
 
 def show_ranking(
-    ranking: Ranking, results: Results, qualification: Qualification, day: date
+    ranking: Ranking, qualification: Qualification, day: date, *, bar: bool = False
 ) -> None:
     """Prints the players left in the competition, sorted by points.
 
-    The title holds `day`, when the competition was played.
+    Each with its id, from `qualification`, and its points; with `bar`, also
+    a bar in the color of the player, the longest, of the first player,
+    filling the width of the terminal. The title holds `day`, when the
+    competition was played. The other figures of a player, such as its
+    games and the times of its moves, are shown by `info --player`.
     """
 
-    table = Table(title=_title(day))
-    for column in ("#", "Player", "Submission", "Points", "Games", "Forfeits"):
-        table.add_column(
-            column, justify="left" if column in ("Player", "Submission") else "right"
-        )
-    table.add_column("Mean move", justify="right")
-    table.add_column("Max move", justify="right")
-    order = sorted(ranking.points, key=lambda p: ranking.points[p], reverse=True)
-    for position, player in enumerate(order, start=1):
-        times = results.move_times.get(player, MoveTimes())
-        # Numbers with a comma every three digits, such as 12,345
-        table.add_row(
-            f"{position:,}",
-            player,
-            ", ".join(qualification.submissions_of(player)),
-            f"{ranking.points[player]:,}",
-            f"{ranking.games[player]:,}",
-            f"{len(ranking.forfeits[player]):,}",
-            f"{1000 * times.total / max(times.count, 1):,.1f} ms",
-            f"{1000 * times.max:,.1f} ms",
-        )
-    Console().print(table)
-
-
-def show_bars(ranking: Ranking, day: date) -> None:
-    """Prints the points of the players left in the competition as bars.
-
-    The players are sorted by points; each bar is in the color of its player,
-    and the longest, of the first player, fills the width of the terminal.
-    The title holds `day`, when the competition was played.
-    """
-
-    table = Table(title=_title(day), box=box.SIMPLE_HEAD, expand=True)
+    title = _title(day)
+    # As wide as the title, at least, so that it fits on one line
+    table = Table(title=title, expand=bar, min_width=len(title))
+    table.add_column("ID", justify="right")
     table.add_column("Player")
     table.add_column("Points", justify="right")
-    table.add_column("", ratio=1)
+    if bar:
+        table.add_column("", ratio=1)
     order = sorted(ranking.points, key=lambda p: ranking.points[p], reverse=True)
     top = max([ranking.points[p] for p in order] + [0])
     for player in order:
         points = ranking.points[player]
-        color = player_color(player)
-        table.add_row(
-            Text(player, style=f"bold {color}"),
-            f"{points:,}",
-            _Bar(max(points, 0) / top if top else 0, color),
-        )
+        # Numbers with a comma every three digits, such as 12,345
+        row = [str(qualification.ids[player]), Text(player), f"{points:,}"]
+        if bar:
+            color = player_color(player)
+            row[1].stylize(f"bold {color}")
+            row.append(_Bar(max(points, 0) / top if top else 0, color))
+        table.add_row(*row)
     Console().print(table)
 
 

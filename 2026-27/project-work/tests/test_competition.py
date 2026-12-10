@@ -19,13 +19,14 @@ import pytest
 
 from sweepstone._competition import play, rank
 from sweepstone._deals import find_deals, load_deal, prepare_deal
+from sweepstone._info import UNKNOWN_NAME, show_player, show_players
 from sweepstone._matches import RESULTS_FILE, play_match, read_results
 from sweepstone._options import Options
 from sweepstone._qualification import (
-    UNKNOWN_NAME,
+    DISQUALIFIED,
     Qualification,
     _unused,
-    show_players,
+    change_competitors,
 )
 from sweepstone._signature import fingerprint, signature
 
@@ -54,7 +55,23 @@ def qualify(deals_dir: Path, competitors: list[str], **changes: object) -> None:
         "rejected": {},
         "qualification": {name: (1, 0) for name in competitors},
     }
-    Qualification(**(data | changes)).save(deals_dir)
+    data |= changes
+    # The ids, by NAME, as qualify gives them
+    data.setdefault("ids", {n: i for i, n in enumerate(sorted(data["players"]), 1)})
+    Qualification(**data).save(deals_dir)
+
+
+def headings(text: str) -> list[str]:
+    """Returns the headings of the first table in `text`, as rich draws it.
+
+    A heading may take more lines, wrapped: they are joined.
+    """
+
+    lines = text.splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith("┃"))
+    end = next(i for i, line in enumerate(lines) if line.startswith("┡"))
+    cells = [line.split("┃")[1:-1] for line in lines[start:end]]
+    return [" ".join(" ".join(column).split()) for column in zip(*cells)]
 
 
 def code_of(name: str) -> str:
@@ -74,6 +91,7 @@ def write_match(
     scores: tuple[int, int],
     forfeited: tuple[str, ...] = (),
     played: datetime = datetime(2026, 12, 9, 15, 30),
+    reasons: dict[str, str] | None = None,
 ) -> None:
     """Adds a match of one round to the `results.json` of a deal, as `play` would.
 
@@ -89,6 +107,7 @@ def write_match(
             "first": first,
             "scores": by_side,
             "forfeited": sorted(sides.index(name) for name in forfeited),
+            "reasons": [(reasons or dict()).get(name) for name in sides],
             "history": [],
         }
         for first in (0, 1)
@@ -251,8 +270,10 @@ def test_rank_warns_of_the_matches_not_played(
 
 
 def test_ranking_has_the_day_of_the_last_result(
-    deals: Path, capsys: pytest.CaptureFixture[str]
+    deals: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # Wide enough for the headings not to be cut
+    monkeypatch.setenv("COLUMNS", "200")
     qualify(deals, [ALPHA, BETA])
     days = {
         # The last result of the competitors
@@ -264,10 +285,13 @@ def test_ranking_has_the_day_of_the_last_result(
     for (deal, pair), day in days.items():
         write_match(deals, deal, pair, (2, 1), played=day)
     rank(deals, Options())
-    assert (
-        "Sweepstone Competition on Wednesday, December 2 2026"
-        in capsys.readouterr().out
-    )
+    text = capsys.readouterr().out
+    assert "Sweepstone Competition on Wednesday, December 2 2026" in text
+    # Only the id, the player, and its points
+    assert headings(text) == ["ID", "Player", "Points"]
+    # By points: Alpha, id 1, first
+    rows = [line for line in text.splitlines() if line.startswith("│")]
+    assert [cell.strip() for cell in rows[0].split("│")[1:3]] == ["1", ALPHA]
 
 
 def test_rank_draws_bars(deals: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -277,8 +301,8 @@ def test_rank_draws_bars(deals: Path, capsys: pytest.CaptureFixture[str]) -> Non
     rank(deals, Options(), bar=True)
     shown = capsys.readouterr().out
     assert "Sweepstone Competition on" in shown
-    # Only the players, their points and their bars
-    assert "Mean move" not in shown
+    # Only the players, with their ids, their points and their bars
+    assert headings(shown) == ["ID", "Player", "Points", ""]
     bars = {}
     # Two games for each match, one each player starts
     for line in shown.splitlines():
@@ -366,6 +390,7 @@ def test_players_are_listed(deals: Path, capsys: pytest.CaptureFixture[str]) -> 
     shutil.copy(PLAYERS / "no_super.py", deals.parent / "submissions/delta/player.py")
     show_players(Qualification.load(deals))
     text = capsys.readouterr().out
+    assert headings(text) == ["ID", "Player", "Submission", "Qualified"]
     rows = [line for line in text.splitlines() if "│" in line]
     cells = [[cell.strip() for cell in row.split("│")[1:-1]] for row in rows]
     # The rows, under the heading, each player with its id, by NAME
@@ -392,6 +417,120 @@ def test_players_are_listed(deals: Path, capsys: pytest.CaptureFixture[str]) -> 
         "sq",
         "✔",
     ]
+
+
+def test_players_are_qualified_and_disqualified_by_hand(deals: Path) -> None:
+    qualify(
+        deals,
+        [ALPHA],
+        players={ALPHA: ["alpha"], BETA: ["beta"], GAMMA: ["gamma"], "Q": ["q"]},
+        qualifier="Q",
+        excluded={BETA: "does not beat Q (0 - 1)", GAMMA: "does not beat Q"},
+        rejected={"delta": "can't be loaded: no Player"},
+    )
+    # By NAME, id (Q is the fourth), or submission
+    changed = change_competitors(deals, [BETA, "4"], ["alpha"])
+    assert changed == Qualification.load(deals)
+    assert changed.competitors == [BETA, "Q"]
+    assert changed.excluded == {ALPHA: DISQUALIFIED, GAMMA: "does not beat Q"}
+    # The previous one is kept
+    assert len(list(deals.glob("submissions-*.json"))) == 1
+    # The qualifier disqualified is not excluded: it is the player to beat
+    assert change_competitors(deals, (), ["Q"]).competitors == [BETA]
+    assert "Q" not in Qualification.load(deals).excluded
+    # Nothing to change, nothing written
+    change_competitors(deals, [BETA], [GAMMA])
+    assert len(list(deals.glob("submissions-*.json"))) == 2
+
+
+@pytest.mark.parametrize(
+    ("qualified", "disqualified", "error"),
+    [
+        (["Nobody"], [], "Not a player: 'Nobody'"),
+        (["delta"], [], "can't be loaded is no player"),
+        ([ALPHA], ["1"], "Both qualified and disqualified: Alpha"),
+    ],
+)
+def test_players_qualified_by_hand_must_be_players(
+    deals: Path, qualified: list[str], disqualified: list[str], error: str
+) -> None:
+    qualify(deals, [ALPHA], rejected={"delta": "can't be loaded: no Player"})
+    with pytest.raises(ValueError, match=error):
+        change_competitors(deals, qualified, disqualified)
+    assert not list(deals.glob("submissions-*.json"))
+
+
+def test_a_player_is_shown_with_its_games(
+    deals: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Wide enough for the reasons not to wrap
+    monkeypatch.setenv("COLUMNS", "200")
+    qualify(
+        deals,
+        [ALPHA, BETA],
+        players={ALPHA: ["alpha"], BETA: ["beta"], GAMMA: ["gamma"]},
+        signatures={name.lower(): code_of(name) for name in (ALPHA, BETA, GAMMA)},
+        qualifier=GAMMA,
+        qualification={ALPHA: (30, 20), BETA: (25, 20)},
+        rejected={"delta": "can't be loaded: no Player"},
+    )
+    write_match(deals, "000", (ALPHA, GAMMA), (15, 10))
+    write_match(deals, "000", (ALPHA, BETA), (7, 9))
+    why = "play(): 16 is not a card in hand"
+    write_match(deals, "001", (ALPHA, BETA), (0, 5), (ALPHA,), reasons={ALPHA: why})
+    # By id, NAME, or submission, the same
+    for player in ("1", ALPHA, "alpha"):
+        show_player(deals, Qualification.load(deals), player)
+        text = capsys.readouterr().out
+        assert text.startswith(f"1. {ALPHA}, by alpha, qualified: ✔")
+        assert f"Qualification 30 - 20 against {GAMMA}" in text
+        # Two games on each match, against the qualifier too
+        rows = [line for line in text.splitlines() if line.startswith("│ 00")]
+        assert len(rows) == 6
+        assert sum(why in row for row in rows) == 2
+        # Its score, when it forfeited, is not available
+        forfeited = [row for row in rows if why in row]
+        for row in forfeited:
+            cells = [cell.strip() for cell in row.split("│")[5:8]]
+            assert cells == ["na", "5", f"Forfeited: {why}"]
+        # Its games, points, deals forfeited, and the times of its moves
+        summary = text[text.index("┃ Games") :]
+        assert headings(summary) == [
+            "Games",
+            "Points",
+            "Forfeits",
+            "Mean move",
+            "Max move",
+        ]
+        [row] = [x for x in summary.splitlines() if x.startswith("│")]
+        assert [cell.strip() for cell in row.split("│")[1:4]] == ["6", "44", "1"]
+    # The opponent's forfeits are shown too, as such
+    show_player(deals, Qualification.load(deals), BETA)
+    text = capsys.readouterr().out
+    assert headings(text)[-1] == "Notes"
+    [row] = [line for line in text.splitlines() if why in line][:1]
+    # The opponent forfeited: its score is not available
+    assert [cell.strip() for cell in row.split("│")[5:]] == [
+        "5",
+        "na",
+        f"Opponent forfeited: {why}",
+        "",
+    ]
+    # A player with no games
+    for deal in ("000", "001"):
+        (deals / deal / RESULTS_FILE).unlink()
+    show_player(deals, Qualification.load(deals), GAMMA)
+    text = capsys.readouterr().out
+    assert text.startswith(f"3. {GAMMA}*, by gamma, qualified: ✘")
+    assert "The player to beat" in text
+    assert "No games saved yet" in text
+    # A submission that can't be loaded
+    show_player(deals, Qualification.load(deals), "delta")
+    assert "is no player: can't be loaded: no Player" in capsys.readouterr().out
+    with pytest.raises(ValueError, match="Not a player: 'Nobody'"):
+        show_player(deals, Qualification.load(deals), "Nobody")
 
 
 # Playing some matches again
@@ -445,6 +584,7 @@ def test_player_ids(three_players: Path) -> None:
     assert qualification.player_name("gamma") == GAMMA
     # A NAME wins over an id
     qualification.players["2"] = qualification.players.pop(ALPHA)
+    qualification.ids["2"] = qualification.ids.pop(ALPHA)
     assert qualification.player_ids()["1"] == "2"
     assert qualification.player_name("2") == "2"
     assert qualification.player_name("Nobody") == "Nobody"
