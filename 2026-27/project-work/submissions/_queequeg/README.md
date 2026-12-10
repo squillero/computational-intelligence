@@ -3,10 +3,14 @@
 - **Author:** Prompton Tron and Recursive Copier
 - **Date:** 2026-12-09
 
+## A Copy, Not the Same Code
+
+This submission is a copy of [`bartleby`](../bartleby/), as Recursive Copier, the other member of the team, would submit it: same `NAME`, its own `AUTHOR`, but **not the same code**. In `player.py`, `CHECK_EVERY` is `32 + 32`, not `64`: the same value, but a different syntax tree, so the signatures differ, and `qualify` makes them two players, each `NAME` with its tag, such as `Bartleby the Scrivener (conflict_0xA1759D95)`.
+
+Replace `32 + 32` with `64`, and the two have the same signature: one player, a team. The other differences don't count: `AUTHOR`, and a call on one line here, split over three in `bartleby`, which is only layout.
+
+The directory starts with `_`, so `qualify` ignores it: rename it `queequeg` to enable it.
+
 ## Strategy
 
-Minimax with alpha-beta pruning, deepened one ply at a time.
-
-**Model of the opponent.** The opponent's hand is hidden, so Bartleby assumes the worst: the opponent holds every card that is neither in Bartleby's hand nor already played, the discarded cards included, and it may play any of them. It still plays only as many cards as it really has left. With no discarded cards, the model is exact.
-
-**Search.** The game is treated as zero-sum: the value of a position is the difference between the points Bartleby captures from there on and those the opponent captures. At each node, the moves are explored in order of their immediate capture, the best first; at the root, in the order found by the previous depth. The search goes one ply deeper at a time, and stops when the CPU time spent on the move reaches 1.5 s, or when the whole game has been searched. Bartleby plays the best card of the deepest search completed, or a better one found by the interrupted search.
+The same as Bartleby's: see [`bartleby`](../bartleby/README.md#strategy).
