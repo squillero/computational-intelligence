@@ -49,7 +49,8 @@ def show_qualification(qualification: Qualification) -> None:
     """Prints who qualified for the competition, ✔, and who didn't, ✘, not why.
 
     As `show_players`, with the total of each player in the qualification,
-    and that of the qualifier in the same games. Why a player didn't
+    and that of the qualifier in the same games, but for the qualifier,
+    which plays against all the others, and so has no row, and no mark. Why a player didn't
     qualify is in `submissions.json`, and `info --player` shows it.
     """
 
@@ -58,11 +59,16 @@ def show_qualification(qualification: Qualification) -> None:
 
 
 def _players_table(qualification: Qualification, title: str, scores: bool) -> Table:
-    """Returns the table of the players, with their scores if `scores`."""
+    """Returns the table of the players, with their scores if `scores`.
 
+    With `scores`, the qualifier, the opponent of all the others, is not
+    listed, so it needs no mark.
+    """
+
+    caption = None if scores else Text.assemble(QUALIFIER_MARK, " the qualifier")
     table = Table(
         title=title,
-        caption=Text.assemble(QUALIFIER_MARK, " the qualifier"),
+        caption=caption,
         caption_justify="left",
         # As wide as the title, at least, so that it fits on one line
         min_width=len(title),
@@ -75,10 +81,12 @@ def _players_table(qualification: Qualification, title: str, scores: bool) -> Ta
         table.add_column(qualification.qualifier, justify="right")
     table.add_column("Qualified", justify="center")
     for id_, name in qualification.player_ids().items():
+        if scores and name == qualification.qualifier:
+            continue
         row = [id_, _name(name, qualification)]
         row.append(Text(", ".join(qualification.players[name])))
         if scores:
-            # None for the qualifier, which never plays against itself
+            # None for a player that played no game
             totals = qualification.qualification.get(name)
             row += [f"{total:,}" for total in totals] if totals else ["", ""]
         table.add_row(*row, _qualified(name, qualification))

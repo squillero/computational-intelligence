@@ -966,6 +966,11 @@ def test_qualify_tells_only_who_can_run(tmp_path: Path) -> None:
     lines = [x.split("┃")[1:-1] for x in result.output.splitlines() if x[:1] == "┃"]
     columns = [" ".join(" ".join(column).split()) for column in zip(*lines)]
     assert columns[:3] == ["ID", "Player", "Submission"]
+    # Against the qualifier, which is not listed, even when it runs
+    assert GREEDOR_NAME in columns[4]
+    rows = [x for x in result.output.splitlines() if x[:1] == "│"]
+    assert not [row for row in rows if GREEDOR_NAME in row]
+    assert "the qualifier" not in result.output
     assert "can't be loaded" not in result.output
     assert "no reply after" not in result.output
     # info --player tells why: the idle player never moves, so it forfeited

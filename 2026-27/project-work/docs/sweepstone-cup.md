@@ -12,7 +12,7 @@ Every command but `init` reads the configuration, `sweepstone.json` or the file 
 
 - `init` writes the configuration, with the defaults, a random seed, and the options given.
 - `prepare-deal` adds one deal, of the size given, to the pool; run it once for each deal.
-- `qualify` plays each submission against the player to beat on the first 5 deals, and lists who qualified for the competition, as `info` does, with the scores of the qualification.
+- `qualify` plays each submission against the player to beat on the first 5 deals, and lists who qualified for the competition, as `info` does, with the scores of the qualification, but without the player to beat.
 - `info` lists the players, by `NAME`, with their ids, their submissions, and who qualified for the competition, or, with `--player`, shows a player with all its games.
 - `play` plays, on each deal, all the matches between the competitors, or only those of some deals or players.
 - `rank` prints the ranking.
