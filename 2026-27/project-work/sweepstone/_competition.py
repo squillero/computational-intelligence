@@ -27,7 +27,7 @@ from sweepstone._matches import (
     read_results,
 )
 from sweepstone._options import Options
-from sweepstone._qualification import MAX_FORFEITS, Qualification, not_a_player
+from sweepstone._qualification import MAX_FORFEITS, Qualification, invalid_player
 
 __all__ = ["Ranking", "compute_ranking", "play", "rank", "show_ranking"]
 
@@ -81,8 +81,8 @@ def play(
     ValueError
         If a deal or a player is not one of the competition, or if there are
         more than two players; a player that doesn't run is not a
-        competitor, one that is none of the players not a valid id, player,
-        or submission.
+        competitor, one that is none of the players not a valid id, player
+        name, or submission (see `invalid_player`).
     """
 
     deals, players = list(deals), list(players)
@@ -93,7 +93,7 @@ def play(
     chosen = {qualification.player_name(player) for player in players}
     for player in players:
         if qualification.player_name(player) not in qualification.players:
-            raise ValueError(not_a_player(player))
+            raise ValueError(invalid_player(player))
     if deals:
         deal_dirs = _chosen_deals(deal_dirs, deals, deals_dir)
     pairs = list(combinations(sorted(paths), 2))
@@ -226,7 +226,7 @@ def rank(
     if player is not None:
         name = qualification.player_name(player)
         if name not in qualification.players:
-            raise ValueError(not_a_player(player))
+            raise ValueError(invalid_player(player))
         if name not in players:
             raise ValueError(
                 f"Not a competitor: {player!r}; use a competitor, as the command "

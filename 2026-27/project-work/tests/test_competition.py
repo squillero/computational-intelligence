@@ -364,7 +364,7 @@ def test_rank_shows_the_points_of_a_player_on_each_deal(
     rank(deals, Options(), player=ALPHA)
     assert f"{ALPHA} is removed: it forfeited on deals 0, 1" in capsys.readouterr().out
     # Only competitors
-    with pytest.raises(ValueError, match="Not a valid id, player, or submission"):
+    with pytest.raises(ValueError, match="Not a valid id, player name, or submission"):
         rank(deals, Options(), player="Nobody")
 
 
@@ -500,10 +500,10 @@ def test_players_forced_in_and_out(deals: Path) -> None:
 @pytest.mark.parametrize(
     ("qualified", "disqualified", "error"),
     [
-        (["Nobody"], [], "Not a valid id, player, or submission: 'Nobody'"),
+        (["Nobody"], [], "Not a valid id, player name, or submission: 'Nobody'"),
         # A submission that can't be loaded is no player, by any name
-        (["delta"], [], "Not a valid id, player, or submission: 'delta'"),
-        (["No Super"], [], "Not a valid id, player, or submission: 'No Super'"),
+        (["delta"], [], "Not a valid id, player name, or submission: 'delta'"),
+        (["No Super"], [], "Not a valid id, player name, or submission: 'No Super'"),
         ([ALPHA], ["1"], "Both qualified and disqualified: Alpha"),
     ],
 )
@@ -592,7 +592,7 @@ def test_a_player_is_shown_with_its_games(
     show_player(deals, Qualification.load(deals), "No Super")
     text = capsys.readouterr().out
     assert text.startswith("No Super, the submission delta, is no player")
-    with pytest.raises(ValueError, match="Not a valid id, player, or submission"):
+    with pytest.raises(ValueError, match="Not a valid id, player name, or submission"):
         show_player(deals, Qualification.load(deals), "Nobody")
 
 
@@ -715,9 +715,9 @@ def test_play_again_some_matches(three_players: Path) -> None:
     [
         ({"deals": ["2"]}, "No deal '2'.*000, 001"),
         ({"deals": ["first"]}, "No deal 'first'"),
-        ({"players": ["Delta"]}, "Not a valid id, player, or submission: 'Delta'"),
+        ({"players": ["Delta"]}, "Not a valid id, player name, or submission: 'Delta'"),
         ({"players": [ALPHA, BETA, GAMMA]}, "3 players given"),
-        ({"players": ["4"]}, "Not a valid id, player, or submission: '4'"),
+        ({"players": ["4"]}, "Not a valid id, player name, or submission: '4'"),
         # An id and the NAME of the same player are the same
         ({"players": ["1", ALPHA, "2", "3"]}, "3 players given"),
     ],

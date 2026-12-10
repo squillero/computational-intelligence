@@ -540,7 +540,7 @@ def forced_players(
         for player in chosen:
             name = qualification.player_name(player)
             if name not in qualification.players:
-                raise ValueError(not_a_player(player))
+                raise ValueError(invalid_player(player))
             names[-1].add(name)
     forced_in, forced_out = names
     if both := forced_in & forced_out:
@@ -550,9 +550,12 @@ def forced_players(
     return forced_in, forced_out
 
 
-def not_a_player(player: str) -> str:
-    """Returns the error for `player`, which is no player, as `info` lists them."""
-    return f"Not a valid id, player, or submission: {player!r}"
+def invalid_player(player: str) -> str:
+    """Returns the error for `player`, given as no id, NAME, or submission.
+
+    The same for every command that takes a player, as `info` lists them.
+    """
+    return f"Not a valid id, player name, or submission: {player!r}"
 
 
 def back_up_qualification(deals_dir: Path) -> None:

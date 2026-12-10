@@ -17,7 +17,7 @@ from sweepstone._qualification import (
     QUALIFIED,
     Qualification,
     declared_name,
-    not_a_player,
+    invalid_player,
 )
 from sweepstone._signature import PLAYER_FILE
 
@@ -122,7 +122,7 @@ def show_player(deals_dir: Path, qualification: Qualification, player: str) -> N
     if name not in qualification.players:
         submissions = qualification.rejected_submissions(player)
         if not submissions:
-            raise ValueError(not_a_player(player))
+            raise ValueError(invalid_player(player))
         for submission in submissions:
             console.print(
                 Text.assemble(
