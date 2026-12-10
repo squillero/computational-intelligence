@@ -89,7 +89,6 @@ All the commands take:
   [bold]-q[/], [bold]--quiet[/]         only the warnings and the errors
   [bold]-v[/], [bold]--verbose[/]       also the progress
   [bold]-vv[/], [bold]--debug[/]        also every game, and the output of the players
-                      (print, logging, ic, ...)
 """
 
 
