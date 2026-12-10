@@ -554,7 +554,7 @@ def play_command(
             "--deal",
             metavar="D",
             show_default=False,
-            help="Restrict the matches to those on deal D.",
+            help="Restrict the matches to those on deal D; give it more than once, or D,E,..., for more deals.",
         ),
     ] = None,
     players: Annotated[
@@ -616,6 +616,15 @@ def rank_command(
             help="Draw the points of the players as a bar graph, not a table.",
         ),
     ] = False,
+    deals: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--deal",
+            metavar="D",
+            show_default=False,
+            help="Restrict the ranking to the games on deal D; give it more than once, or D,E,..., for more deals.",
+        ),
+    ] = None,
     verbose: Verbose = 0,
     debug: Debug = False,
     quiet: Quiet = False,
@@ -625,7 +634,7 @@ def rank_command(
     common = common_options(verbose, debug, quiet, configuration)
     with _errors_reported():
         settings = read_settings(common)
-        rank(settings.directories.deals, settings.options, bar=bar)
+        rank(settings.directories.deals, settings.options, bar=bar, deals=deals or ())
 
 
 @app.command("help", cls=_Command)

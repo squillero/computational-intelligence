@@ -332,6 +332,32 @@ def test_rank_warns_of_the_removed_players_and_deals(
     assert ranking.void_deals == {"001"}
 
 
+def test_rank_only_on_some_deals(
+    deals: Path, capsys: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
+) -> None:
+    qualify(deals, [ALPHA, BETA])
+    write_match(deals, "000", (ALPHA, BETA), (3, 1))
+    write_match(deals, "001", (ALPHA, BETA), (0, 1), forfeited=(ALPHA,))
+    # On 000 only, as if the pool were only that deal: no forfeit
+    with caplog.at_level(logging.WARNING, logger="sweepstone"):
+        ranking = rank(deals, Options(), deals=["0"])
+    assert ranking.points == {ALPHA: 6, BETA: 2}
+    assert not ranking.void_deals
+    # The matches on the other deals are not missing
+    assert "not played yet" not in caplog.text
+    assert "Only on deals 0" in capsys.readouterr().out
+    # On both, given at once or one by one: 001 is removed from the pool
+    for chosen in (["0,1"], ["001", "0"]):
+        ranking = rank(deals, Options(), deals=chosen)
+        assert ranking.void_deals == {"001"}
+        assert "Only on deals 0, 1" in capsys.readouterr().out
+    # Without, no note
+    rank(deals, Options())
+    assert "Only on deals" not in capsys.readouterr().out
+    with pytest.raises(ValueError, match="No deal '2'"):
+        rank(deals, Options(), deals=["0,2"])
+
+
 # The qualification
 
 
@@ -632,6 +658,10 @@ def test_play_again_some_matches(three_players: Path) -> None:
     # A player on a deal
     play(deals, Options(), jobs=2, deals=["000"], players=[GAMMA], force=True)
     assert replayed(deals) == {("000", p) for p in pairs if GAMMA in p}
+    forget_when_played(deals)
+    # Some deals at once, separated by commas: all their matches
+    play(deals, Options(), jobs=2, deals=["0,1"], players=[ALPHA, BETA], force=True)
+    assert replayed(deals) == {(d, frozenset((ALPHA, BETA))) for d in ("000", "001")}
     forget_when_played(deals)
     # Two players on a deal: only their match
     play(deals, Options(), jobs=2, deals=["001"], players=[ALPHA, GAMMA], force=True)

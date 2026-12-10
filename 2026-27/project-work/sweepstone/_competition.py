@@ -22,6 +22,7 @@ from sweepstone._logger import sweepstone_logger as logger
 from sweepstone._match_runner import max_parallel_matches
 from sweepstone._matches import (
     GameResult,
+    deal_number,
     play_matches,
     read_results,
 )
@@ -67,7 +68,8 @@ def play(
     their players then, are not played again: only the rounds they lack are
     (see `play_matches`).
 
-    With `deals`, the names of their directories, or `players`, one or two
+    With `deals`, their numbers, such as `7` or `007`, or several at once,
+    such as `1,3,5`, or `players`, one or two
     competitors, by NAME, id, or submission (see `Qualification.player_name`),
     only the matches on those deals, and of those players, are played: one
     player against all the others; two, only against each other.
@@ -118,10 +120,13 @@ def play(
 def _chosen_deals(
     deal_dirs: list[Path], deals: list[str], deals_dir: Path
 ) -> list[Path]:
-    """Returns the directories of `deals`, given as `007` or `7`, in order."""
+    """Returns the directories of `deals`, given as `007` or `7`, in order.
+
+    A deal may also be a list of deals, separated by commas, such as `1,3,5`.
+    """
 
     chosen = list()
-    for deal in deals:
+    for deal in (d.strip() for given in deals for d in given.split(",")):
         # The names of the deals are numbers, so 7 is 007
         found = [d for d in deal_dirs if deal.isdigit() and int(d.name) == int(deal)]
         if not found:
@@ -180,7 +185,13 @@ def compute_ranking(players: Iterable[str], results: Iterable[GameResult]) -> Ra
     return Ranking(points, games, forfeits, removed, void_deals)
 
 
-def rank(deals_dir: Path, options: Options, *, bar: bool = False) -> Ranking:
+def rank(
+    deals_dir: Path,
+    options: Options,
+    *,
+    bar: bool = False,
+    deals: Iterable[str] = (),
+) -> Ranking:
     """Reads the results of the competitors, and ranks them.
 
     The matches of the competitors are found by the signatures of their
@@ -190,10 +201,16 @@ def rank(deals_dir: Path, options: Options, *, bar: bool = False) -> Ranking:
     The title of the ranking holds the day of the most recent result it uses.
     With `bar`, the ranking is a bar graph of the points, not a table.
 
+    With `deals`, given as `play` takes them (see `_chosen_deals`), only the
+    games on those deals count, the forfeits too, as if the pool were only
+    those deals.
+
     Raises
     ------
     FileNotFoundError
         If no match between the competitors has been played yet.
+    ValueError
+        If there are no competitors, or a deal is not one of the pool.
     """
 
     qualification = Qualification.load(deals_dir)
@@ -210,10 +227,18 @@ def rank(deals_dir: Path, options: Options, *, bar: bool = False) -> Ranking:
             f"{qualification.qualifier}; run qualify with --no-qualifier to let all the "
             "players run"
         )
-    games = [r for r in results.games if players.issuperset(r.players)]
+    deal_dirs = find_deals(deals_dir)
+    chosen = None
+    if deals := list(deals):
+        deal_dirs = _chosen_deals(deal_dirs, deals, deals_dir)
+        chosen = [deal.name for deal in deal_dirs]
+    names = {deal.name for deal in deal_dirs}
+    games = [
+        r for r in results.games if players.issuperset(r.players) and r.deal in names
+    ]
     expected = {
         (deal.name, pair)
-        for deal in find_deals(deals_dir)
+        for deal in deal_dirs
         for pair in combinations(sorted(players), 2)
     }
     played = {(game.deal, game.players) for game in games}
@@ -239,7 +264,7 @@ def rank(deals_dir: Path, options: Options, *, bar: bool = False) -> Ranking:
         logger.info(
             "Deals removed from the pool: %s", ", ".join(sorted(ranking.void_deals))
         )
-    show_ranking(ranking, qualification, day, bar=bar)
+    show_ranking(ranking, qualification, day, bar=bar, deals=chosen)
     return ranking
 
 
@@ -250,7 +275,12 @@ def _title(day: date) -> str:
 
 
 def show_ranking(
-    ranking: Ranking, qualification: Qualification, day: date, *, bar: bool = False
+    ranking: Ranking,
+    qualification: Qualification,
+    day: date,
+    *,
+    bar: bool = False,
+    deals: Iterable[str] | None = None,
 ) -> None:
     """Prints the players left in the competition, sorted by points.
 
@@ -258,12 +288,23 @@ def show_ranking(
     a bar in the color of the player, the longest, of the first player,
     filling the width of the terminal. The title holds `day`, when the
     competition was played. The other figures of a player, such as its
-    games and the times of its moves, are shown by `info --player`.
+    games and the times of its moves, are shown by `info --player`. With
+    `deals`, the names of their directories, the ranking is only on those,
+    as a note under the table says.
     """
 
     title = _title(day)
+    caption = None
+    if deals is not None:
+        caption = f"Only on deals {', '.join(deal_number(d) for d in deals)}"
     # As wide as the title, at least, so that it fits on one line
-    table = Table(title=title, expand=bar, min_width=len(title))
+    table = Table(
+        title=title,
+        caption=caption,
+        caption_justify="left",
+        expand=bar,
+        min_width=len(title),
+    )
     table.add_column("ID", justify="right")
     table.add_column("Player")
     table.add_column("Points", justify="right")

@@ -114,7 +114,7 @@ Plays all the matches between the competitors, on all the deals, or only those c
 
 | Option | Content |
 | --- | --- |
-| `--deal D` | Restricts the matches to those on deal `D`, such as `007` or `7`; give it once for each deal (default: all the deals). |
+| `--deal D` | Restricts the matches to those on deal `D`, such as `007` or `7`; give it once for each deal, or give several at once, such as `1,3,5` (default: all the deals). |
 | `--player PLAYER` | Restricts the matches to those of the competitor `PLAYER`, by id, `NAME`, or submission, as `info` lists them (a `NAME` wins over an id, and an id over a submission), against all the others; given twice, only the match between the two (default: all the competitors). |
 | `--force` | Plays the matches even if already played, from the first round: those chosen with `--deal` and `--player`, or all of them. |
 | `--max-time-load SECONDS` | Limits the time to load a player, `__init__` included. |
@@ -131,3 +131,4 @@ Prints the ranking, titled with the day of the most recent result it uses, such 
 | Option | Content |
 | --- | --- |
 | `--bar` | Adds a bar to each player, in its color, as long as its points, the longest filling the terminal. |
+| `--deal D` | Restricts the ranking to the games on deal `D`, as `play` takes it, as if the pool were only those deals, its forfeits included; a note under the table lists them (default: all the deals). |

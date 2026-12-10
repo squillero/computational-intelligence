@@ -185,7 +185,7 @@ def test_options_of_each_command() -> None:
         "--force",
         "--jobs",
     }
-    assert flags_of("rank") - COMMON_FLAGS == {"--bar"}
+    assert flags_of("rank") - COMMON_FLAGS == {"--bar", "--deal"}
 
 
 @pytest.mark.parametrize(
