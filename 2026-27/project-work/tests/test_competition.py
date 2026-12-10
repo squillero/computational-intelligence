@@ -23,10 +23,9 @@ from sweepstone._info import UNKNOWN_NAME, show_player, show_players
 from sweepstone._matches import RESULTS_FILE, play_match, read_results
 from sweepstone._options import Options
 from sweepstone._qualification import (
-    DISQUALIFIED,
     Qualification,
     _unused,
-    change_competitors,
+    forced_players,
 )
 from sweepstone._signature import fingerprint, signature
 
@@ -419,45 +418,38 @@ def test_players_are_listed(deals: Path, capsys: pytest.CaptureFixture[str]) -> 
     ]
 
 
-def test_players_are_qualified_and_disqualified_by_hand(deals: Path) -> None:
+def test_players_forced_in_and_out(deals: Path) -> None:
     qualify(
         deals,
         [ALPHA],
         players={ALPHA: ["alpha"], BETA: ["beta"], GAMMA: ["gamma"], "Q": ["q"]},
         qualifier="Q",
-        excluded={BETA: "does not beat Q (0 - 1)", GAMMA: "does not beat Q"},
         rejected={"delta": "can't be loaded: no Player"},
     )
+    qualification = Qualification.load(deals)
     # By NAME, id (Q is the fourth), or submission
-    changed = change_competitors(deals, [BETA, "4"], ["alpha"])
-    assert changed == Qualification.load(deals)
-    assert changed.competitors == [BETA, "Q"]
-    assert changed.excluded == {ALPHA: DISQUALIFIED, GAMMA: "does not beat Q"}
-    # The previous one is kept
-    assert len(list(deals.glob("submissions-*.json"))) == 1
-    # The qualifier disqualified is not excluded: it is the player to beat
-    assert change_competitors(deals, (), ["Q"]).competitors == [BETA]
-    assert "Q" not in Qualification.load(deals).excluded
-    # Nothing to change, nothing written
-    change_competitors(deals, [BETA], [GAMMA])
-    assert len(list(deals.glob("submissions-*.json"))) == 2
+    forced = forced_players(qualification, [BETA, "4"], ["alpha"])
+    assert forced == ({BETA, "Q"}, {ALPHA})
 
 
 @pytest.mark.parametrize(
     ("qualified", "disqualified", "error"),
     [
-        (["Nobody"], [], "Not a player: 'Nobody'"),
-        (["delta"], [], "can't be loaded is no player"),
+        (["Nobody"], [], "Not a valid id, player, or submission: 'Nobody'"),
+        # A submission that can't be loaded is no player, by any name
+        (["delta"], [], "Not a valid id, player, or submission: 'delta'"),
+        (["No Super"], [], "Not a valid id, player, or submission: 'No Super'"),
         ([ALPHA], ["1"], "Both qualified and disqualified: Alpha"),
     ],
 )
-def test_players_qualified_by_hand_must_be_players(
+def test_players_forced_must_be_players(
     deals: Path, qualified: list[str], disqualified: list[str], error: str
 ) -> None:
     qualify(deals, [ALPHA], rejected={"delta": "can't be loaded: no Player"})
+    (deals.parent / "submissions/delta").mkdir(parents=True)
+    shutil.copy(PLAYERS / "no_super.py", deals.parent / "submissions/delta/player.py")
     with pytest.raises(ValueError, match=error):
-        change_competitors(deals, qualified, disqualified)
-    assert not list(deals.glob("submissions-*.json"))
+        forced_players(Qualification.load(deals), qualified, disqualified)
 
 
 def test_a_player_is_shown_with_its_games(
@@ -529,7 +521,13 @@ def test_a_player_is_shown_with_its_games(
     # A submission that can't be loaded
     show_player(deals, Qualification.load(deals), "delta")
     assert "is no player: can't be loaded: no Player" in capsys.readouterr().out
-    with pytest.raises(ValueError, match="Not a player: 'Nobody'"):
+    # By the NAME in its code, as info lists it
+    (deals.parent / "submissions/delta").mkdir(parents=True)
+    shutil.copy(PLAYERS / "no_super.py", deals.parent / "submissions/delta/player.py")
+    show_player(deals, Qualification.load(deals), "No Super")
+    text = capsys.readouterr().out
+    assert text.startswith("No Super, the submission delta, is no player")
+    with pytest.raises(ValueError, match="Not a valid id, player, or submission"):
         show_player(deals, Qualification.load(deals), "Nobody")
 
 
@@ -648,9 +646,9 @@ def test_play_again_some_matches(three_players: Path) -> None:
     [
         ({"deals": ["2"]}, "No deal '2'.*000, 001"),
         ({"deals": ["first"]}, "No deal 'first'"),
-        ({"players": ["Delta"]}, "Not a competitor: 'Delta'"),
+        ({"players": ["Delta"]}, "Not a valid id, player, or submission: 'Delta'"),
         ({"players": [ALPHA, BETA, GAMMA]}, "3 players given"),
-        ({"players": ["4"]}, "Not a competitor: '4'"),
+        ({"players": ["4"]}, "Not a valid id, player, or submission: '4'"),
         # An id and the NAME of the same player are the same
         ({"players": ["1", ALPHA, "2", "3"]}, "3 players given"),
     ],
@@ -660,4 +658,14 @@ def test_play_again_needs_deals_and_competitors(
 ) -> None:
     with pytest.raises(ValueError, match=error):
         play(three_players, Options(), jobs=1, **choice)
+    assert not list(three_players.glob(f"*/{RESULTS_FILE}"))
+
+
+def test_play_tells_a_player_that_does_not_run(three_players: Path) -> None:
+    path = three_players / "submissions.json"
+    data = json.loads(path.read_text())
+    data["competitors"].remove(GAMMA)
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match=f"Not a competitor: '{GAMMA}'"):
+        play(three_players, Options(), jobs=1, players=[GAMMA])
     assert not list(three_players.glob(f"*/{RESULTS_FILE}"))

@@ -32,8 +32,8 @@ from sweepstone._signature import (
 __all__ = [
     "Qualification",
     "Submission",
-    "change_competitors",
     "find_submissions",
+    "forced_players",
     "group_by_name",
     "qualify",
     "qualifying_totals",
@@ -45,7 +45,7 @@ MAX_FORFEITS = 2
 SUBMISSIONS_FILE = "submissions.json"
 # Whether a player is qualified, in the tables of qualify and info
 QUALIFIED, NOT_QUALIFIED = "[green]✔[/green]", "[red]✘[/red]"
-# Why a player disqualified with `info --disqualify` can't run
+# Why a player disqualified with `qualify --force-disqualify` can't run
 DISQUALIFIED = "disqualified by hand"
 
 
@@ -134,6 +134,23 @@ class Qualification:
             if player in submissions:
                 return name
         return player
+
+    def rejected_submissions(self, player: str) -> list[str]:
+        """Returns the submissions that can't be loaded that `player` names.
+
+        `player` is the name of their directory, or the NAME in their code,
+        read without running it (see `declared_name`), as `info` lists them;
+        none if it is neither.
+        """
+
+        if player in self.rejected:
+            return [player]
+        return [
+            submission
+            for submission in sorted(self.rejected)
+            if declared_name(Path(self.submissions) / submission / PLAYER_FILE)
+            == player
+        ]
 
     def competitor_paths(self) -> dict[str, Path]:
         """Returns the `player.py` of each competitor, by NAME."""
@@ -321,6 +338,8 @@ def qualify(
     options: Options,
     jobs: int | None = None,
     everyone: bool = False,
+    force_qualify: Iterable[str] = (),
+    force_disqualify: Iterable[str] = (),
 ) -> Qualification:
     """Plays each player against the qualifier on the first deals.
 
@@ -399,6 +418,22 @@ def qualify(
     # code; the matches are found by these signatures only
     by_name = {name: signatures[team[0]] for name, team in teams.items()}
     by_name[qualifier] = signatures[qualifier_id]
+    players = dict(sorted((teams | {qualifier: [qualifier_id]}).items()))
+    ids = {name: id_ for id_, name in enumerate(players, 1)}
+    # The players forced in or out, checked before any game is played
+    known = Qualification(
+        qualifier=qualifier,
+        submissions=str(submissions_dir),
+        deals=list(),
+        players=players,
+        ids=ids,
+        signatures=signatures,
+        competitors=list(),
+        excluded=dict(),
+        rejected=rejected,
+        qualification=dict(),
+    )
+    forced_in, forced_out = forced_players(known, force_qualify, force_disqualify)
 
     back_up_qualification(deals_dir)
     # One round on each deal
@@ -438,16 +473,26 @@ def qualify(
             excluded[name] = f"forfeited on {MAX_FORFEITS} deals"
         else:
             excluded[name] = f"does not beat {qualifier} ({total} - {other})"
-    players = teams | {qualifier: [qualifier_id]}
+    # By hand, whatever the scores
+    for name in sorted(forced_in):
+        competitors.append(name)
+        excluded.pop(name, None)
+        logger.info("Qualified %s by hand", name)
+    for name in sorted(forced_out):
+        competitors = [c for c in competitors if c != name]
+        # The qualifier is not a competitor, unless let in: nothing to say
+        if name != qualifier:
+            excluded[name] = DISQUALIFIED
+        logger.info("Disqualified %s by hand", name)
     qualification = Qualification(
-        ids={name: id_ for id_, name in enumerate(sorted(players), 1)},
+        ids=ids,
         qualifier=qualifier,
         submissions=str(submissions_dir),
         deals=deals,
-        players=dict(sorted(players.items())),
+        players=players,
         signatures=signatures,
-        competitors=sorted(competitors),
-        excluded=excluded,
+        competitors=sorted(set(competitors)),
+        excluded=dict(sorted(excluded.items())),
         rejected=dict(sorted(rejected.items())),
         qualification=dict(sorted(scores.items())),
     )
@@ -480,18 +525,16 @@ def _find_qualifier(
     return found[0]
 
 
-def change_competitors(
-    deals_dir: Path,
+def forced_players(
+    qualification: Qualification,
     qualified: Iterable[str] = (),
     disqualified: Iterable[str] = (),
-) -> Qualification:
-    """Lets some players run in the competition, and keeps others out, by hand.
+) -> tuple[set[str], set[str]]:
+    """Returns the NAMEs of the players forced in, and of those forced out.
 
-    The players are given by NAME, id, or submission (see `player_name`).
-    The change is written in `submissions.json`, the previous one kept, as
-    `qualify` does, and lasts until `qualify` runs again. A player
-    disqualified goes in `excluded`, as `DISQUALIFIED`, but the qualifier,
-    which is not a competitor unless let in. Returns the qualification.
+    The players are given by NAME, id, or submission (see `player_name`),
+    as `qualify --force-qualify` and `--force-disqualify` take them; only
+    `players`, `ids`, and `rejected` of `qualification` are used.
 
     Raises
     ------
@@ -499,41 +542,25 @@ def change_competitors(
         If a player is unknown, or both qualified and disqualified.
     """
 
-    qualification = Qualification.load(deals_dir)
-    names = dict()
-    for given, chosen in (("qualified", qualified), ("disqualified", disqualified)):
-        names[given] = {qualification.player_name(player) for player in chosen}
-        if unknown := names[given] - qualification.players.keys():
-            rejected = unknown & qualification.rejected.keys()
-            hint = "; a submission that can't be loaded is no player"
-            hint = hint if rejected else ""
-            raise ValueError(
-                f"Not a player: {', '.join(repr(p) for p in sorted(unknown))}; "
-                f"use the id, NAME, or submission of a player, as the command "
-                f"info lists them{hint}"
-            )
-    if both := names["qualified"] & names["disqualified"]:
+    names = list()
+    for chosen in (qualified, disqualified):
+        names.append(set())
+        for player in chosen:
+            name = qualification.player_name(player)
+            if name not in qualification.players:
+                raise ValueError(not_a_player(player))
+            names[-1].add(name)
+    forced_in, forced_out = names
+    if both := forced_in & forced_out:
         raise ValueError(
             f"Both qualified and disqualified: {', '.join(sorted(both))}; choose one"
         )
-    competitors = set(qualification.competitors)
-    if (competitors | names["qualified"]) - names["disqualified"] == competitors:
-        logger.info("Nothing to change in the competitors")
-        return qualification
-    for name in names["qualified"]:
-        competitors.add(name)
-        qualification.excluded.pop(name, None)
-        logger.info("Qualified %s by hand", name)
-    for name in names["disqualified"]:
-        competitors.discard(name)
-        if name != qualification.qualifier:
-            qualification.excluded[name] = DISQUALIFIED
-        logger.info("Disqualified %s by hand", name)
-    qualification.competitors = sorted(competitors)
-    qualification.excluded = dict(sorted(qualification.excluded.items()))
-    back_up_qualification(deals_dir)
-    qualification.save(deals_dir)
-    return qualification
+    return forced_in, forced_out
+
+
+def not_a_player(player: str) -> str:
+    """Returns the error for `player`, which is no player, as `info` lists them."""
+    return f"Not a valid id, player, or submission: {player!r}"
 
 
 def back_up_qualification(deals_dir: Path) -> None:

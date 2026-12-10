@@ -13,7 +13,7 @@ Every command but `init` reads the configuration, `sweepstone.json` or the file 
 - `init` writes the configuration, with the defaults, a random seed, and the options given.
 - `prepare-deal` adds one deal, of the size given, to the pool; run it once for each deal.
 - `qualify` plays each submission against the player to beat on the first 5 deals, and lists who qualified for the competition, as `info` does, with the scores of the qualification.
-- `info` lists the players, by `NAME`, with their ids, their submissions, and who qualified for the competition, or, with `--player`, shows a player with all its games; with `--qualify` or `--disqualify`, it changes who runs, by hand.
+- `info` lists the players, by `NAME`, with their ids, their submissions, and who qualified for the competition, or, with `--player`, shows a player with all its games.
 - `play` plays, on each deal, all the matches between the competitors, or only those of some deals or players.
 - `rank` prints the ranking.
 - `help` shows the help, as `--help`, or, with the name of a command, that of the command.
@@ -86,7 +86,7 @@ Adds a deal to the pool, in `deals/D/deal.json`. `--rounds` and `--debug-mode`, 
 
 ### `qualify`
 
-Plays each submission against the player to beat, one round on each of the first 5 deals. As in the competition, a player that forfeits on two deals can't run, whatever its score; it plays all its games anyway. A directory of the submissions whose name starts with `_`, such as `submissions/_draft`, is not a submission: it is ignored, and `-v` says so. The limits given override those of the configuration for this run.
+Plays each submission against the player to beat, one round on each of the first 5 deals. As in the competition, a player that forfeits on two deals can't run, whatever its score; it plays all its games anyway. `--force-qualify` and `--force-disqualify` decide by hand, whatever the scores, until `qualify` runs again; the players they name are checked before any game is played. A directory of the submissions whose name starts with `_`, such as `submissions/_draft`, is not a submission: it is ignored, and `-v` says so. The limits given override those of the configuration for this run.
 
 | Option | Content |
 | --- | --- |
@@ -96,18 +96,16 @@ Plays each submission against the player to beat, one round on each of the first
 | `--max-time-play SECONDS` | The time of each move. |
 | `--max-memory GIB` | The memory of each player. |
 | `--max-cpu N` | The CPUs of each player. |
+| `--force-qualify PLAYER` | Lets `PLAYER`, by id, `NAME`, or submission, as `info` lists them, run in the competition, whatever its score; give it once for each player. |
+| `--force-disqualify PLAYER` | Keeps `PLAYER`, by id, `NAME`, or submission, out of the competition, whatever its score; give it once for each player. |
 | `--jobs N` | The matches run in parallel (default: as many as the CPUs allow). |
 
 ### `info`
 
 Lists the players of `deals/submissions.json`, written by `qualify`: the id of each, a number, then its `NAME`, its submissions, and whether it is qualified to run in the competition: a green ✔ or a red ✘. The player to beat is marked with a yellow `*`, explained under the table. The submissions that can't be loaded come last, with a ✘ and no id, under the `NAME` written in their code, if it can be read, or *Unknown soldier*. `play --player` takes a player by its id, its `NAME`, or one of its submissions. The ids are 1, 2, … in the order of the `NAME`s, written by `qualify` in `deals/submissions.json`, so they change only when `qualify` finds other players; the submissions that can't be loaded have none. Every table of players, those of `qualify` and `rank` too, starts with the id, the player, and its submission.
 
-`--qualify` and `--disqualify` change who runs, by hand, whatever the scores: they write the change in `deals/submissions.json`, keeping the previous one, as `qualify` does, and then show the players. The change lasts until `qualify` runs again, which decides anew from the scores.
-
 | Option | Content |
 | --- | --- |
-| `--qualify PLAYER` | Lets `PLAYER`, by id, `NAME`, or submission, run in the competition; give it once for each player. |
-| `--disqualify PLAYER` | Keeps `PLAYER`, by id, `NAME`, or submission, out of the competition; give it once for each player. |
 | `--player PLAYER` | Shows `PLAYER`, by id, `NAME`, or submission, instead of the list: its id, `NAME`, submissions, whether it qualified, its score in the qualification, and why it can't run, if so; then each game saved for it, on every deal and against every other player, the qualifying ones included, with the round, who moved first, the two scores, `na` for a side that forfeited, and, in the notes, why, as *Forfeited: …* or *Opponent forfeited: …*; last, a table with its games, points, deals forfeited, and the mean and longest time of its moves, over all those games. For a submission that can't be loaded, why. |
 
 ### `play`

@@ -17,6 +17,7 @@ from sweepstone._qualification import (
     QUALIFIED,
     Qualification,
     declared_name,
+    not_a_player,
 )
 from sweepstone._signature import PLAYER_FILE
 
@@ -91,7 +92,8 @@ def _players_table(qualification: Qualification, title: str, scores: bool) -> Ta
 def show_player(deals_dir: Path, qualification: Qualification, player: str) -> None:
     """Prints what is known of a player, and all its games.
 
-    `player` is given by NAME, id, or submission (see `player_name`). First
+    `player` is given by NAME, id, or submission (see `player_name`); a
+    submission that can't be loaded, also by the NAME in its code. First
     its id, NAME, submissions, whether it qualified, its score in the
     qualification, and why it can't run, if so; then each game saved for
     it, on every deal, against every other player, the qualifier included,
@@ -103,27 +105,26 @@ def show_player(deals_dir: Path, qualification: Qualification, player: str) -> N
     Raises
     ------
     ValueError
-        If `player` is neither a player nor a submission.
+        If `player` is neither a player nor a submission, as `info` lists them.
     """
 
     console = Console()
     name = qualification.player_name(player)
     if name not in qualification.players:
-        if name not in qualification.rejected:
-            raise ValueError(
-                f"Not a player: {player!r}; use the id, NAME, or submission of "
-                "a player, as the command info lists them"
+        submissions = qualification.rejected_submissions(player)
+        if not submissions:
+            raise ValueError(not_a_player(player))
+        for submission in submissions:
+            console.print(
+                Text.assemble(
+                    (_rejected_name(submission, qualification), "italic"),
+                    ", the submission ",
+                    (submission, "bold"),
+                    ", is no player: ",
+                    qualification.rejected[submission],
+                ),
+                highlight=False,
             )
-        console.print(
-            Text.assemble(
-                (_rejected_name(name, qualification), "italic"),
-                ", the submission ",
-                (name, "bold"),
-                ", is no player: ",
-                qualification.rejected[name],
-            ),
-            highlight=False,
-        )
         return
 
     ids = {n: id_ for id_, n in qualification.player_ids().items()}

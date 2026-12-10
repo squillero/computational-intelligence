@@ -26,7 +26,7 @@ from sweepstone._matches import (
     read_results,
 )
 from sweepstone._options import Options
-from sweepstone._qualification import MAX_FORFEITS, Qualification
+from sweepstone._qualification import MAX_FORFEITS, Qualification, not_a_player
 
 __all__ = ["Ranking", "compute_ranking", "play", "rank", "show_ranking"]
 
@@ -78,7 +78,9 @@ def play(
     ------
     ValueError
         If a deal or a player is not one of the competition, or if there are
-        more than two players.
+        more than two players; a player that doesn't run is not a
+        competitor, one that is none of the players not a valid id, player,
+        or submission.
     """
 
     deals, players = list(deals), list(players)
@@ -87,6 +89,9 @@ def play(
     qualification.check_signatures()
     paths = qualification.competitor_paths()
     chosen = {qualification.player_name(player) for player in players}
+    for player in players:
+        if qualification.player_name(player) not in qualification.players:
+            raise ValueError(not_a_player(player))
     if deals:
         deal_dirs = _chosen_deals(deal_dirs, deals, deals_dir)
     pairs = list(combinations(sorted(paths), 2))

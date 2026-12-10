@@ -16,11 +16,12 @@ games. `init`, before them, writes it, to edit.
                 then deals/001/deal.json, ...); run it once for each deal
   qualify       plays each submission against the player to beat, Greedor by
                 default, on the first 5 deals, and writes the players, their
-                submissions, and the competitors in deals/submissions.json
+                submissions, and the competitors in deals/submissions.json;
+                --force-qualify and --force-disqualify let a player in, or
+                keep it out, whatever its score
   info          lists the players, by NAME, with their ids, their
                 submissions, and who qualified, as deals/submissions.json
-                holds them; --qualify and --disqualify change who runs;
-                --player shows a player, with all its games
+                holds them; --player shows a player, with all its games
   play          plays, on each deal, all the matches between the competitors,
                 and writes their results in deals/D/results.json, by the
                 signatures of the code of the players, not their NAMEs;
@@ -70,7 +71,7 @@ from sweepstone._deals import (
 from sweepstone._info import show_player, show_players, show_qualification
 from sweepstone._logger import sweepstone_logger as logger
 from sweepstone._options import Directories, Options
-from sweepstone._qualification import change_competitors, qualify
+from sweepstone._qualification import Qualification, qualify
 
 INIT_SEEDS = 2**32  # init draws its seed below it: random, but then fixed
 
@@ -452,6 +453,24 @@ def qualify_command(
             ),
         ),
     ] = False,
+    force_qualify: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--force-qualify",
+            metavar="PLAYER",
+            show_default=False,
+            help="Let PLAYER run, whatever its score; give it once for each player.",
+        ),
+    ] = None,
+    force_disqualify: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--force-disqualify",
+            metavar="PLAYER",
+            show_default=False,
+            help="Keep PLAYER out, whatever its score; give it once for each player.",
+        ),
+    ] = None,
     max_time_load: MaxTimeLoad = None,
     max_time_game_start: MaxTimeGameStart = None,
     max_time_play: MaxTimePlay = None,
@@ -477,31 +496,19 @@ def qualify_command(
             max_cpu=max_cpu,
         )
         qualification = qualify(
-            settings.directories, settings.qualifier, options, jobs, everyone
+            settings.directories,
+            settings.qualifier,
+            options,
+            jobs,
+            everyone,
+            force_qualify or (),
+            force_disqualify or (),
         )
         show_qualification(qualification)
 
 
 @app.command("info", cls=_Command)
 def info_command(
-    qualified: Annotated[
-        list[str] | None,
-        typer.Option(
-            "--qualify",
-            metavar="PLAYER",
-            show_default=False,
-            help="Let PLAYER run, whatever its score, until the next qualify.",
-        ),
-    ] = None,
-    disqualified: Annotated[
-        list[str] | None,
-        typer.Option(
-            "--disqualify",
-            metavar="PLAYER",
-            show_default=False,
-            help="Keep PLAYER out, whatever its score, until the next qualify.",
-        ),
-    ] = None,
     player: Annotated[
         str | None,
         typer.Option(
@@ -523,9 +530,7 @@ def info_command(
     common = common_options(verbose, debug, quiet, configuration)
     with _errors_reported():
         settings = read_settings(common)
-        qualification = change_competitors(
-            settings.directories.deals, qualified or (), disqualified or ()
-        )
+        qualification = Qualification.load(settings.directories.deals)
         if player is None:
             show_players(qualification)
         else:

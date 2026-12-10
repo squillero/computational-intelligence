@@ -31,7 +31,7 @@ from sweepstone._deals import (
 )
 from sweepstone._matches import RESULTS_FILE, GameResult
 from sweepstone._options import Directories, Options, Timeouts
-from sweepstone._qualification import Qualification, qualifying_totals
+from sweepstone._qualification import DISQUALIFIED, Qualification, qualifying_totals
 from sweepstone._signature import fingerprint, signature, tag
 
 DEAL = {"player1": [1, 4, 6, 9], "player2": [2, 3, 7, 10], "unused": [5, 8]}
@@ -174,13 +174,11 @@ def test_options_of_each_command() -> None:
     }
     assert flags_of("qualify") - COMMON_FLAGS == LIMIT_FLAGS | {
         "--no-qualifier",
+        "--force-qualify",
+        "--force-disqualify",
         "--jobs",
     }
-    assert flags_of("info") - COMMON_FLAGS == {
-        "--qualify",
-        "--disqualify",
-        "--player",
-    }
+    assert flags_of("info") - COMMON_FLAGS == {"--player"}
     assert flags_of("play") - COMMON_FLAGS == LIMIT_FLAGS | {
         "--deal",
         "--player",
@@ -983,6 +981,36 @@ def test_qualify_tells_only_who_can_run(tmp_path: Path) -> None:
     assert "is no player: can't be loaded: ValueError" in " ".join(
         result.output.split()
     )
+
+
+def test_qualify_forces_players_in_and_out(tmp_path: Path) -> None:
+    make_submissions(tmp_path)
+    assert run("prepare-deal", *SIZE, "--seed", "1") == 0
+    deals = tmp_path / "deals"
+    assert run("qualify") == 0
+    assert Qualification.load(deals).competitors == []
+    # The ids: Greedor 1, Idle Forever 2, Smallest 3; by id, NAME, or
+    # submission, whatever the scores
+    argv = ["--force-qualify", "3", "--force-qualify", "beta"]
+    assert run("qualify", *argv, "--force-disqualify", SMALLEST) == 1
+    assert run("qualify", *argv) == 0
+    qualification = Qualification.load(deals)
+    assert qualification.competitors == [IDLE, SMALLEST]
+    assert qualification.excluded == {}
+    # Out, even with --no-qualifier; the qualifier is just not a competitor
+    argv = ["--no-qualifier", "--force-disqualify", "alpha2"]
+    assert run("qualify", *argv, "--force-disqualify", GREEDOR_NAME) == 0
+    qualification = Qualification.load(deals)
+    assert qualification.competitors == [IDLE]
+    assert qualification.excluded == {SMALLEST: DISQUALIFIED}
+    # Until the next qualify
+    assert run("qualify") == 0
+    assert Qualification.load(deals).competitors == []
+    # Checked before anything is played, or written
+    backups = len(list(deals.glob("submissions-*.json")))
+    for player in ("Nobody", "delta"):
+        assert run("qualify", "--force-qualify", player) == 1
+    assert len(list(deals.glob("submissions-*.json"))) == backups
 
 
 FAILING = """
