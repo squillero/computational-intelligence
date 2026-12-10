@@ -109,8 +109,12 @@ class MatchRunner:
         self.labels = (None, None) if labels is None else labels
         self.names = [path.parent.name for path in self.paths]
         self.stats = (defaultdict(list), defaultdict(list))
+        # Why the last call of each side failed, if it did
+        self.problems: list[str | None] = [None, None]
         self._hosts: list[_Host | None] = [None, None]
         self._is_disabled = [False, False]
+        # Why a side is disabled, if it is
+        self._start_problems: list[str | None] = [None, None]
         for side in (0, 1):
             self._start(side)
 
@@ -175,6 +179,7 @@ class MatchRunner:
             logger.error("Can't start %s (%s)", self.paths[side], problem)
             _kill(host)
             self._is_disabled[side] = True
+            self._start_problems[side] = f"can't start ({problem})"
             return
         self.names[side] = reply.result[0]
         self._hosts[side] = host
@@ -197,6 +202,9 @@ class MatchRunner:
         """Calls a method of a player; returns whether it succeeded, and what."""
 
         if (host := self._hosts[side]) is None:
+            self.problems[side] = (
+                self._start_problems[side] or f"{method}(): no process"
+            )
             return False, None
         # The fields of `Timeouts` are named after the methods
         time_limit = getattr(self.options.timeouts, method)
@@ -216,7 +224,9 @@ class MatchRunner:
                 )
         if problem is not None:
             logger.warning("%s: %s() failed (%s)", self.names[side], method, problem)
+            self.problems[side] = f"{method}(): {problem}"
             return False, None
+        self.problems[side] = None
         return True, reply.result
 
 

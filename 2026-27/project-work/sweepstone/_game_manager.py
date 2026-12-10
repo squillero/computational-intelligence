@@ -51,6 +51,8 @@ class GlobalStatus:
     history: list[int]
     discarded: set[int]
     forfeited: set[int] = field(default_factory=set)
+    # Why each side in `forfeited` forfeited
+    reasons: dict[int, str] = field(default_factory=dict)
 
     @property
     def is_over(self) -> bool:
@@ -100,15 +102,18 @@ class GameManager:
         names = self.runner.names
         failed = {side for side in (0, 1) if not self.runner.game_start(status, side)}
         if failed:
-            self._forfeit(status, failed)
+            self._forfeit(status, {side: self.runner.problems[side] for side in failed})
 
         side = first
         while not status.forfeited and not status.is_over:
             move = self.runner.request_move(status, side)
             if not _is_legal(status, side, move):
-                if move is not None:
+                if move is None:
+                    reason = self.runner.problems[side]
+                else:
                     logger.warning("%s: %r is not a card in hand", names[side], move)
-                self._forfeit(status, {side})
+                    reason = f"play(): {move!r} is not a card in hand"
+                self._forfeit(status, {side: reason})
                 break
             self._apply(status, side, int(move))
             side = 1 - side
@@ -143,11 +148,16 @@ class GameManager:
         else:
             status.table.add(card)
 
-    def _forfeit(self, status: GlobalStatus, sides: set[int]) -> None:
-        """Ends the game: `sides` score 0, the cards stay where they are."""
-        for side in sides:
+    def _forfeit(self, status: GlobalStatus, reasons: dict[int, str]) -> None:
+        """Ends the game: the sides in `reasons` score 0, the cards stay.
+
+        `reasons` tells why each side forfeits.
+        """
+
+        for side in reasons:
             logger.info("%s forfeits the game", self.runner.names[side])
-        status.forfeited = set(sides)
+        status.forfeited = set(reasons)
+        status.reasons = dict(reasons)
 
 
 def _is_legal(status: GlobalStatus, side: int, move: object) -> bool:

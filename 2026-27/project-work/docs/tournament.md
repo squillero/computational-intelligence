@@ -49,7 +49,7 @@ The project work is worth up to 12 points:
 - up to 6 points for the position of the player in the ranking, relative to the other players;
 - up to 6 points for the ideas behind the player, as described in the individual report.
 
-A player that does not beat *Greedor the Collector* (see [greedor.md](greedor.md)) over 10 games, one round on each of the first 5 deals of the pool, is **excluded**, as if it had never been submitted. *Greedor the Collector* itself is not ranked.
+A player that does not beat *Greedor the Collector* (see [greedor.md](greedor.md)) over 10 games, one round on each of the first 5 deals of the pool, is **excluded**, as if it had never been submitted. As in the competition, a player that forfeits twice, on two of these deals, is excluded too, whatever its score: it plays no more deals. *Greedor the Collector* itself is not ranked.
 
 `uv run sweepstone-cup.py qualify` plays each submission in `submissions/` against *Greedor the Collector*, as in the qualification, and lists those that qualify, once the configuration and the deals are ready (see [submission.md](submission.md#3-check-the-player)).
 
@@ -73,7 +73,7 @@ uv run sweepstone-cup.py rank
 ```
 
 > [!NOTE]
-> The steps can be run again at any time. A new `qualify` plays all the submissions again, from scratch, and writes a new `deals/submissions.json`, keeping the previous one renamed with the date and time; a new `play` then plays only the matches not played yet, that is, those of the new competitors, and the matches on any deal added in the meantime.
+> The steps can be run again at any time. Every match is played only once, and saved in the directory of its deal, those of the qualification too. A new `qualify` plays only the submissions that are new, or whose code changed, and writes a new `deals/submissions.json`, keeping the previous one renamed with the date and time; a new `play` then plays only the matches not played yet, that is, those of the new competitors, and the matches on any deal added in the meantime. A match that lacks some rounds, such as a qualifying one, gets only those.
 
 > [!IMPORTANT]
-> The results of the matches are stored by the `NAME` of the players, in `deals/D/A - B.json`, and never updated. A new version of a submission must change the `NAME` of its player, for example appending `v2`: otherwise, `play` reuses the results of the old version. If the code of a competitor changed after `qualify`, `play` stops until `qualify` is run again.
+> The results of the matches are stored in `deals/D/results.json`, by the signature of the code of the players, not by their `NAME`s, which are those of `deals/submissions.json`. A player renamed keeps its games; when the code of a player changes, even keeping its `NAME`, the games of its old version don't count: its matches are played from the first round by the next `qualify` and `play`. If the code of a competitor changed after `qualify`, `play` stops until `qualify` is run again.

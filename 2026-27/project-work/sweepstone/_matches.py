@@ -5,26 +5,30 @@
 
 """Matches, run many at a time, each on its own CPUs, and their results."""
 
+import threading
+from collections import Counter
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from itertools import product
+from itertools import combinations, product
 from pathlib import Path
 from queue import Queue
 from typing import Self
 
-from sweepstone._deals import load_deal
+from sweepstone._deals import find_deals, load_deal
 from sweepstone._game_manager import GameManager
 from sweepstone._logger import sweepstone_logger as logger
 from sweepstone._match_runner import MatchRunner
 from sweepstone._options import Options, read_json, to_json
 
 __all__ = [
+    "RESULTS_FILE",
     "GameResult",
     "MoveTimes",
     "Results",
     "Slots",
+    "complete_rounds",
     "play_match",
     "play_matches",
     "read_results",
@@ -64,11 +68,22 @@ class Results:
     # When each match ended, by deal and pair
     played: dict[tuple[str, tuple[str, str]], datetime] = field(default_factory=dict)
 
-    def add(self, data: dict) -> None:
-        """Adds the results of a match, as `play_match` returns them."""
+    def add(self, data: dict, rounds: int | None = None) -> None:
+        """Adds the results of a match, as `play_match` returns them.
+
+        With `rounds`, only the games of its first rounds count, and only if
+        the match has them all; if not, it is as if not played yet.
+        """
+
         pair = tuple(data["players"])
-        self.played[data["deal"], pair] = datetime.fromisoformat(data["played"])
-        for game in data["games"]:
+        played = datetime.fromisoformat(data["played"])
+        games = data["games"]
+        if rounds is not None:
+            if complete_rounds(games) < rounds:
+                return
+            games = [game for game in games if game["round"] < rounds]
+        self.played[data["deal"], pair] = played
+        for game in games:
             self.games.append(
                 GameResult(
                     players=pair,
@@ -109,20 +124,35 @@ class Slots:
         return list(self._executor.map(run, items))
 
 
+def complete_rounds(games: Iterable[dict]) -> int:
+    """Returns how many rounds of a match are complete, from the first one.
+
+    A round is complete with its two games, one each player moves first.
+    """
+
+    count = Counter(game["round"] for game in games)
+    complete = 0
+    while count[complete] == 2:
+        complete += 1
+    return complete
+
+
 def play_match(
     pair: tuple[str, str],
     paths: tuple[Path, Path],
     options: Options,
     deal: str,
     slot: int = 0,
+    first_round: int = 0,
 ) -> dict:
     """Plays the deal of `options` for its rounds, in the same processes.
 
     `pair` holds the NAMEs of the players of `paths`, as the competition
-    knows them. In each round, each player moves first once. Returns the
-    results as a JSON object; `deal` names the deal in it. What the players
-    write, such as `print` and `ic`, goes on the screen only with -vv, each
-    line after the NAME of its player.
+    knows them. In each round, each player moves first once; the rounds
+    before `first_round` are not played. Returns the results as a JSON
+    object; `deal` names the deal in it. What the players write, such as
+    `print` and `ic`, goes on the screen only with -vv, under the NAME of its
+    player.
     """
 
     if options.deal is None:
@@ -130,7 +160,8 @@ def play_match(
     games = list()
     with MatchRunner(paths, options, slot, labels=pair) as runner:
         manager = GameManager(runner)
-        for round_number, first in product(range(options.rounds), (0, 1)):
+        rounds = range(first_round, options.rounds)
+        for round_number, first in product(rounds, (0, 1)):
             status = manager.play_game(options.deal, first)
             games.append(
                 {
@@ -138,6 +169,7 @@ def play_match(
                     "first": pair[first],
                     "scores": {pair[side]: status.score(side) for side in (0, 1)},
                     "forfeited": sorted(pair[side] for side in status.forfeited),
+                    "reasons": {pair[s]: why for s, why in status.reasons.items()},
                     "history": status.history,
                 }
             )
@@ -157,25 +189,162 @@ def play_match(
     }
 
 
+RESULTS_FILE = "results.json"
+
+
+class _DealResults:
+    """The matches played on a deal, as its `results.json` holds them.
+
+    A match is known only by the signatures of the code of its players,
+    whatever their NAMEs: its record holds the two `signatures`, in order,
+    and its games and the times of the moves by side, 0 and 1, the side of
+    each signature. The NAMEs are those of `submissions.json`, given when the
+    match is read or played.
+    """
+
+    def __init__(self, deal_dir: Path) -> None:
+        self.deal = deal_dir.name
+        self.path = deal_dir / RESULTS_FILE
+        self._lock = threading.Lock()
+        self._records = dict()
+        if not self.path.exists():
+            return
+        data = read_json(self.path)
+        try:
+            for record in data["matches"]:
+                self._records[tuple(record["signatures"])] = record
+                # Only to check it
+                Results().add(_to_view(record, self.deal, ("A", "B")))
+        except (AttributeError, KeyError, TypeError, ValueError) as problem:
+            # JSON, but not the results of the matches
+            raise ValueError(
+                f"Invalid results in {self.path} ({problem}): delete the file, "
+                "to play the matches of the deal again"
+            ) from problem
+
+    def get(self, signatures: tuple[str, str]) -> dict | None:
+        """Returns the record of the match between `signatures`, if any."""
+        return self._records.get(tuple(sorted(signatures)))
+
+    def put(self, record: dict) -> None:
+        """Saves the record of a match, replacing the one before, if any."""
+        with self._lock:
+            self._records[tuple(record["signatures"])] = record
+            data = {"matches": [self._records[k] for k in sorted(self._records)]}
+            # Write and rename, so that an interruption leaves no partial file
+            partial = self.path.with_suffix(".partial")
+            partial.write_text(to_json(data), encoding="utf-8")
+            partial.rename(self.path)
+
+
+def _sides(pair: tuple[str, str], signatures: dict[str, str]) -> tuple[str, str]:
+    """Returns the NAMEs of `pair` in the order of their signatures: by side."""
+    first, second = pair
+    if signatures[first] > signatures[second]:
+        return second, first
+    return first, second
+
+
+def _to_record(view: dict, sides: tuple[str, str], signatures: dict[str, str]) -> dict:
+    """Returns the record of a match, by side, from its view, by NAME."""
+
+    side_of = {name: side for side, name in enumerate(sides)}
+    return {
+        "signatures": [signatures[name] for name in sides],
+        "played": view["played"],
+        "games": [
+            {
+                "round": game["round"],
+                "first": side_of[game["first"]],
+                "scores": [game["scores"][name] for name in sides],
+                "forfeited": sorted(side_of[name] for name in game["forfeited"]),
+                # Why each side forfeited, `None` if it didn't
+                "reasons": [game.get("reasons", {}).get(name) for name in sides],
+                "history": game["history"],
+            }
+            for game in view["games"]
+        ],
+        "move_times": [view["move_times"][name] for name in sides],
+    }
+
+
+def _to_view(record: dict, deal: str, sides: tuple[str, str]) -> dict:
+    """Returns the view of a match, by NAME, as `play_match` returns it.
+
+    `sides` holds the NAMEs of the players of the record, by side.
+    """
+
+    return {
+        "deal": deal,
+        "players": sorted(sides),
+        "played": record["played"],
+        "games": [
+            {
+                "round": game["round"],
+                "first": sides[game["first"]],
+                "scores": dict(zip(sides, game["scores"], strict=True)),
+                "forfeited": sorted(sides[side] for side in game["forfeited"]),
+                "reasons": {
+                    sides[side]: reason
+                    for side, reason in enumerate(game.get("reasons", (None, None)))
+                    if reason is not None
+                },
+                "history": game["history"],
+            }
+            for game in record["games"]
+        ],
+        "move_times": dict(zip(sides, record["move_times"], strict=True)),
+    }
+
+
+def _join(saved: dict, played: dict, first_round: int) -> dict:
+    """Returns the record of a match, with the rounds just played added."""
+
+    games = [game for game in saved["games"] if game["round"] < first_round]
+    move_times = list()
+    for before, after in zip(saved["move_times"], played["move_times"], strict=True):
+        times = MoveTimes(**before)
+        times.add(MoveTimes(**after))
+        move_times.append(vars(times))
+    return played | {"games": games + played["games"], "move_times": move_times}
+
+
+@dataclass(frozen=True)
+class _Match:
+    """A match to play on a deal, and what is already played of it, if any."""
+
+    sides: tuple[str, str]  # the NAMEs of the players, by side
+    options: Options
+    results: _DealResults
+    saved: dict | None
+
+
 def play_matches(
     pairs: Iterable[tuple[str, str]],
     deal_dirs: Iterable[Path],
     paths: dict[str, Path],
     options: Options,
     jobs: int,
+    signatures: dict[str, str],
     rounds: int | None = None,
-    save: bool = True,
 ) -> list[dict]:
     """Plays each pair of players on each deal; returns the results.
 
-    The players are known by their NAMEs, and `paths` gives the `player.py`
-    of each. The options of the games are `options`, with those of each
-    deal (see `load_deal`). Runs `jobs` matches in parallel, each on its own
-    CPUs. With
-    `save`, the results of a match go in the directory of its deal, in
-    `A - B.json`, A and B being the NAMEs of the players, and the matches
-    already there are skipped. `rounds`, if given, replaces the rounds in the
-    options of the deals.
+    The players are known by their NAMEs, as `submissions.json` gives them:
+    `paths` gives the `player.py` of each, and `signatures` the signature
+    of its code (see `signature`), which is all that tells a player from
+    another. The options of the games are `options`, with those of each
+    deal (see `load_deal`); `rounds`, if given, replaces the rounds of the
+    deals. Runs `jobs` matches in parallel, each on its own CPUs.
+
+    The matches of a deal are saved in its `results.json`, each known only
+    by the signatures of its players, whatever their NAMEs. A match is
+    played only once: if it is already saved, only the rounds it lacks are
+    played, if any, and added to it. A player whose code changed has another
+    signature, so its matches are new.
+
+    Returns the results of all the matches, those already saved included,
+    with only the games of their first `rounds`, by the NAMEs of the players.
     """
 
     pairs = [tuple(sorted(pair)) for pair in pairs]
@@ -184,39 +353,72 @@ def play_matches(
         deal_options = load_deal(deal_dir, options)
         if rounds is not None:
             deal_options = replace(deal_options, rounds=rounds)
+        results = _DealResults(deal_dir)
         for pair in pairs:
-            path = deal_dir / f"{pair[0]} - {pair[1]}.json"
-            if not (save and path.exists()):
-                matches.append((pair, deal_options, deal_dir.name, path))
-    logger.info("%d matches to play, %d at a time", len(matches), jobs)
+            saved = results.get((signatures[pair[0]], signatures[pair[1]]))
+            matches.append(
+                _Match(_sides(pair, signatures), deal_options, results, saved)
+            )
+    to_play = [m for m in matches if _rounds_saved(m) < m.options.rounds]
+    logger.info(
+        "%d matches to play, %d at a time; %d already played",
+        len(to_play),
+        jobs,
+        len(matches) - len(to_play),
+    )
 
-    def play_one(slot: int, match: tuple) -> dict:
-        pair, options, deal, path = match
-        result = play_match(pair, (paths[pair[0]], paths[pair[1]]), options, deal, slot)
-        if save:
-            # Write and rename, so that an interruption leaves no partial file
-            partial = path.with_suffix(".partial")
-            partial.write_text(to_json(result), encoding="utf-8")
-            partial.rename(path)
-        logger.info("Deal %s: %s vs. %s, done", deal, *pair)
-        return result
+    def play_one(slot: int, match: _Match) -> dict:
+        sides, deal = match.sides, match.results.deal
+        first_round = _rounds_saved(match)
+        view = play_match(
+            sides,
+            (paths[sides[0]], paths[sides[1]]),
+            match.options,
+            deal,
+            slot,
+            first_round,
+        )
+        record = _to_record(view, sides, signatures)
+        if match.saved is not None:
+            record = _join(match.saved, record, first_round)
+        match.results.put(record)
+        logger.info("Deal %s: %s vs. %s, done", deal, *sorted(sides))
+        return record
 
     with Slots(jobs) as slots:
-        return slots.map(play_one, matches)
+        played = dict(zip(map(id, to_play), slots.map(play_one, to_play)))
+    views = list()
+    for match in matches:
+        record = played.get(id(match), match.saved)
+        view = _to_view(record, match.results.deal, match.sides)
+        games = [g for g in view["games"] if g["round"] < match.options.rounds]
+        views.append(view | {"games": games})
+    return views
 
 
-def read_results(deals_dir: Path) -> Results:
-    """Reads the results of all the matches on all the deals."""
+def _rounds_saved(match: _Match) -> int:
+    """Returns how many rounds of a match are already played, and saved."""
+    return 0 if match.saved is None else complete_rounds(match.saved["games"])
+
+
+def read_results(
+    deals_dir: Path, options: Options, signatures: dict[str, str]
+) -> Results:
+    """Reads the results of the matches between some players, on all the deals.
+
+    The players are known by their NAMEs; `signatures` gives the signature of
+    the code of each, which is all that finds their matches. Only the games of
+    the rounds of each deal count, as `options` and its `deal.json` give
+    them, and only the matches that have them all.
+    """
 
     results = Results()
-    for path in sorted(deals_dir.glob("*/* - *.json")):
-        data = read_json(path)
-        try:
-            results.add(data)
-        except (AttributeError, KeyError, TypeError, ValueError) as problem:
-            # JSON, but not the results of a match
-            raise ValueError(
-                f"Invalid results in {path} ({problem}): delete the file, and "
-                "run play again to play the match"
-            ) from problem
+    for deal_dir in find_deals(deals_dir):
+        rounds = load_deal(deal_dir, options).rounds
+        saved = _DealResults(deal_dir)
+        for pair in combinations(sorted(signatures), 2):
+            record = saved.get((signatures[pair[0]], signatures[pair[1]]))
+            if record is not None:
+                view = _to_view(record, saved.deal, _sides(pair, signatures))
+                results.add(view, rounds)
     return results

@@ -18,18 +18,21 @@ games. `init`, before them, writes it, to edit.
                 default, on the first 5 deals, and writes the players, their
                 submissions, and the competitors in deals/submissions.json
   play          plays, on each deal, all the matches between the competitors,
-                and writes the results of each one in deals/D/A - B.json, A
-                and B being the NAMEs of the players
+                and writes their results in deals/D/results.json, by the
+                signatures of the code of the players, not their NAMEs
   rank          reads the results, and prints the ranking
   help          shows the help, or that of a command, as --help
 
 -q shows only the warnings and the errors; -v also the progress; -vv, or
 --debug, also every game, and what the players write, such as print and ic,
-each line after the NAME of the player.
+under the NAME of the player.
 
-`qualify` plays all the submissions again at each run, keeping the previous
-qualification renamed with the date and time; `play` skips the matches whose
-results already exist: run it again to go on after an interruption.
+Every match, the qualifying ones too, is saved in deals/D/results.json, and
+played only once: `qualify` and `play` skip the matches already played, and
+play only the rounds a match lacks, if any. A match is known only by the
+signatures of the code of its players: a player renamed keeps its games, and
+one whose code changed plays its matches again. Run them again to go on after an interruption.
+`qualify` keeps the previous qualification renamed with the date and time.
 """
 
 import secrets
@@ -386,6 +389,13 @@ def qualify_command(
             ),
         ),
     ] = False,
+    explain: Annotated[
+        bool,
+        typer.Option(
+            "--explain",
+            help="After the table, tell why each player can run, or can't.",
+        ),
+    ] = False,
     max_time_load: MaxTimeLoad = None,
     max_time_game_start: MaxTimeGameStart = None,
     max_time_play: MaxTimePlay = None,
@@ -410,7 +420,14 @@ def qualify_command(
             max_memory=max_memory,
             max_cpu=max_cpu,
         )
-        qualify(settings.directories, settings.qualifier, options, jobs, everyone)
+        qualify(
+            settings.directories,
+            settings.qualifier,
+            options,
+            jobs,
+            everyone,
+            explain,
+        )
 
 
 @app.command("play")
@@ -444,6 +461,13 @@ def play_command(
 
 @app.command("rank")
 def rank_command(
+    bar: Annotated[
+        bool,
+        typer.Option(
+            "--bar",
+            help="Draw the points of the players as a bar graph, not a table.",
+        ),
+    ] = False,
     verbose: Verbose = 0,
     debug: Debug = False,
     quiet: Quiet = False,
@@ -452,7 +476,8 @@ def rank_command(
     """Prints the ranking."""
     common = common_options(verbose, debug, quiet, configuration)
     with _errors_reported():
-        rank(read_settings(common).directories.deals)
+        settings = read_settings(common)
+        rank(settings.directories.deals, settings.options, bar=bar)
 
 
 @app.command("help")

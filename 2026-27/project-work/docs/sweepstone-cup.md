@@ -13,11 +13,13 @@ Every command but `init` reads the configuration, `sweepstone.json` or the file 
 - `init` writes the configuration, with the defaults, a random seed, and the options given.
 - `prepare-deal` adds one deal, of the size given, to the pool; run it once for each deal.
 - `qualify` plays each submission against the player to beat on the first 5 deals, and lists who can run in the competition.
-- `play` plays, on each deal, all the matches between the competitors; it skips those already played.
+- `play` plays, on each deal, all the matches between the competitors.
 - `rank` prints the ranking.
 - `help` shows the help, as `--help`, or, with the name of a command, that of the command.
 
-What the players write, such as `print` and `ic`, is shown only with `-vv`, each line after the `NAME` of the player in brackets (see [package.md](package.md#what-the-players-write)).
+Every match is saved in the `results.json` of its deal, the qualifying ones too, and played only once: when run again, `qualify` and `play` skip the matches already played, and play only the rounds a match lacks, if any. A match is known only by the signatures of the code of its players: a player renamed keeps its games, and a player whose code changed plays its matches from the first round. The `NAME`s shown are those of `deals/submissions.json`.
+
+What the players write, such as `print` and `ic`, is shown only with `-vv`, in the log, under the `NAME` of the player (see [package.md](package.md#what-the-players-write)).
 
 For example, a pool of 10 deals, of 10, 20, …, 100 cards, with 0, 4, …, 36 of them discarded, and the other options from the configuration; `qualify` uses the first 5:
 
@@ -82,11 +84,12 @@ Adds a deal to the pool, in `deals/D/deal.json`. `--rounds` and `--debug-mode`, 
 
 ### `qualify`
 
-Plays each submission against the player to beat, one round on each of the first 5 deals. The limits given override those of the configuration for this run.
+Plays each submission against the player to beat, one round on each of the first 5 deals, in order. As in the competition, a player that forfeits on two deals plays no more, and can't run, whatever its score. A directory of the submissions whose name starts with `_`, such as `submissions/_draft`, is not a submission: it is ignored, and `-v` says so. The limits given override those of the configuration for this run.
 
 | Option | Content |
 | --- | --- |
 | `--all` | Lets all the submissions that can be loaded run, whatever their score, the player to beat included, which also plays the qualification against itself. |
+| `--explain` | After the table, which tells only who can run and who can't, tells why: a line for each player, *NAME* **can run** or **cannot run**, then the reason, such as its scores, why it can't be loaded, or the submission disabled, and, if it forfeited, how many times, *forfeited once* or *forfeited twice*, then why, on a line for each time. The players that can run come first. |
 | `--max-time-load SECONDS` | The time to load a player, `__init__` included. |
 | `--max-time-game-start SECONDS` | The time of `game_start`. |
 | `--max-time-play SECONDS` | The time of each move. |
@@ -109,4 +112,8 @@ Plays all the matches between the competitors, on all the deals. The limits give
 
 ### `rank`
 
-Prints the ranking, titled with the day of the most recent result it uses, such as *Sweepstone Competition on Wednesday, December 9 2026*. It has no options of its own.
+Prints the ranking, titled with the day of the most recent result it uses, such as *Sweepstone Competition on Wednesday, December 9 2026*.
+
+| Option | Content |
+| --- | --- |
+| `--bar` | Draw the points of the players as a bar graph, not a table: each player, its points, and a bar in its color, the longest filling the terminal. |

@@ -38,6 +38,7 @@ class ScriptedRunner:
 
     def __init__(self, strategies: tuple[Strategy, Strategy], *, failing_starts=()):
         self.names = ["Side 0", "Side 1"]
+        self.problems: list[str | None] = [None, None]
         self.strategies = strategies
         self.failing_starts = set(failing_starts)
         self.calls: list[tuple[str, int]] = []
@@ -46,11 +47,16 @@ class ScriptedRunner:
     def game_start(self, global_status: GlobalStatus, side: int) -> bool:
         self.calls.append(("game_start", side))
         self.hands_at_start[side] = set(global_status.hand[side])
-        return side not in self.failing_starts
+        is_failing = side in self.failing_starts
+        self.problems[side] = "game_start(): failed" if is_failing else None
+        return not is_failing
 
     def request_move(self, global_status: GlobalStatus, side: int) -> object:
         self.calls.append(("play", side))
-        return self.strategies[side](global_status, side)
+        move = self.strategies[side](global_status, side)
+        # As the MatchRunner, which returns `None` when the call failed
+        self.problems[side] = "play(): failed" if move is None else None
+        return move
 
 
 # A deck of 8 cards: the first player gets 1, 2, 6; the second 3, 4, 5
@@ -105,6 +111,7 @@ def test_illegal_move_forfeits() -> None:
     runner = ScriptedRunner((smallest, lambda status, side: 999))
     status = GameManager(runner).play_game(FULL_DEAL, first=0)
     assert status.forfeited == {1}
+    assert status.reasons == {1: "play(): 999 is not a card in hand"}
     assert len(status.history) == 1
     assert (status.score(0), status.score(1)) == (0, 0)
 
@@ -141,6 +148,8 @@ def test_failed_move_forfeits() -> None:
     runner = ScriptedRunner((smallest, lambda status, side: None))
     status = GameManager(runner).play_game(SMALL_DEAL, first=0)
     assert status.forfeited == {1}
+    # Why, as the MatchRunner tells it
+    assert status.reasons == {1: "play(): failed"}
 
 
 def test_integral_moves_are_accepted() -> None:
@@ -164,4 +173,5 @@ def test_both_fail_game_start() -> None:
     runner = ScriptedRunner((smallest, smallest), failing_starts={0, 1})
     status = GameManager(runner).play_game(SMALL_DEAL, first=0)
     assert status.forfeited == {0, 1}
+    assert status.reasons == {0: "game_start(): failed", 1: "game_start(): failed"}
     assert (status.score(0), status.score(1)) == (0, 0)

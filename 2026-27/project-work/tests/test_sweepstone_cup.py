@@ -29,7 +29,7 @@ from sweepstone._deals import (
     load_settings,
     prepare_deal,
 )
-from sweepstone._matches import GameResult
+from sweepstone._matches import RESULTS_FILE, GameResult
 from sweepstone._options import Directories, Options, Timeouts
 from sweepstone._qualification import Qualification, qualifying_totals
 from sweepstone._signature import fingerprint, signature, tag
@@ -152,9 +152,13 @@ def test_options_of_each_command() -> None:
         "--no-debug-mode",
         "--seed",
     }
-    assert flags_of("qualify") - COMMON_FLAGS == LIMIT_FLAGS | {"--all", "--jobs"}
+    assert flags_of("qualify") - COMMON_FLAGS == LIMIT_FLAGS | {
+        "--all",
+        "--explain",
+        "--jobs",
+    }
     assert flags_of("play") - COMMON_FLAGS == LIMIT_FLAGS | {"--jobs"}
-    assert flags_of("rank") == COMMON_FLAGS
+    assert flags_of("rank") - COMMON_FLAGS == {"--bar"}
 
 
 @pytest.mark.parametrize(
@@ -614,6 +618,14 @@ def make_submissions(tmp_path: Path) -> Path:
     return submissions
 
 
+def saved_match(deal_dir: Path, *signatures: str) -> dict | None:
+    """Returns the match between `signatures` in the results of a deal, if any."""
+    path = deal_dir / RESULTS_FILE
+    matches = json.loads(path.read_text())["matches"] if path.exists() else []
+    found = [m for m in matches if sorted(m["signatures"]) == sorted(signatures)]
+    return found[0] if found else None
+
+
 def team_member(path: Path) -> None:
     """Changes what may differ in the player.py of another team member.
 
@@ -673,11 +685,20 @@ def test_whole_competition(tmp_path: Path) -> None:
         "squillero",
     }
     assert signatures["alpha"] == signatures["alpha2"] != signatures["beta"]
-    # The qualification keeps no result in the deals
-    assert sorted(p.name for p in (deals / "000").iterdir()) == ["deal.json"]
+    # The qualifying matches are saved in the results of their deals, one
+    # round each, known by the signatures of the code of their players
+    greedor, smallest, idle = (signatures[s] for s in ("squillero", "alpha", "beta"))
+    assert {p.name for p in (deals / "000").iterdir()} == {"deal.json", RESULTS_FILE}
+    qualifying = saved_match(deals / "000", greedor, smallest)
+    assert [game["round"] for game in qualifying["games"]] == [0, 0]
+    assert saved_match(deals / "000", greedor, idle) is not None
 
-    # With --all, all the loadable players run, Greedor included
+    # With --all, all the loadable players run, Greedor included; the
+    # qualifying matches already played are not played again, and only
+    # Greedor against itself is new
     assert run("qualify", "--all") == 0
+    assert saved_match(deals / "000", greedor, smallest) == qualifying
+    assert saved_match(deals / "000", greedor, greedor) is not None
     qualification = Qualification.load(deals)
     assert qualification.competitors == [GREEDOR_NAME, IDLE, SMALLEST]
     assert qualification.excluded == {}
@@ -693,19 +714,23 @@ def test_whole_competition(tmp_path: Path) -> None:
     assert len(list(deals.glob("submissions-*.json"))) == 2
 
     assert run("play", "--jobs", "2") == 0
-    for pair in (f"{IDLE} - {SMALLEST}", f"{GREEDOR_NAME} - {SMALLEST}"):
-        result = json.loads((deals / f"000/{pair}.json").read_text())
+    for pair in ((idle, smallest), (greedor, smallest)):
+        match = saved_match(deals / "000", *pair)
         # Two rounds, each player moving first once in each, also against the
         # qualifier, whose qualifying match had one round
-        assert [game["round"] for game in result["games"]] == [0, 0, 1, 1]
-        assert [game["first"] for game in result["games"]] == pair.split(" - ") * 2
+        assert [game["round"] for game in match["games"]] == [0, 0, 1, 1]
+        assert [game["first"] for game in match["games"]] == [0, 1, 0, 1]
+    # Against the qualifier, only the second round was played: the first is
+    # the qualifying one
+    match = saved_match(deals / "000", greedor, smallest)
+    assert match["games"][:2] == qualifying["games"]
     # Playing again skips the matches already played
-    match_file = deals / f"000/{IDLE} - {SMALLEST}.json"
-    before = match_file.stat().st_mtime_ns
+    results_file = deals / "000" / RESULTS_FILE
+    before = results_file.stat().st_mtime_ns
     assert run("play") == 0
-    assert match_file.stat().st_mtime_ns == before
+    assert results_file.stat().st_mtime_ns == before
 
-    ranking = rank(deals)
+    ranking = rank(deals, Options())
     # The idle player forfeits on both deals
     assert ranking.removed == {IDLE}
     assert set(ranking.points) == {SMALLEST, GREEDOR_NAME}
@@ -737,7 +762,12 @@ def test_same_name_with_different_code_is_renamed(tmp_path: Path) -> None:
         run("prepare-deal", "--seed", "1", "--num-cards", "16", "--discarded", "10")
         == 0
     )
-    assert run("qualify", "--all") == 0
+    # With -vv, what the players write is shown under their NAME: Greedor
+    # calls ic()
+    result = CliRunner().invoke(cup.app, ["qualify", "--all", "--debug"])
+    assert result.exit_code == 0
+    assert f"{GREEDOR_NAME}'s output:" in result.output
+    assert "ic| " in result.output
 
     qualification = Qualification.load(deals)
     team = tag(qualification.signatures["alpha"])
@@ -752,14 +782,13 @@ def test_same_name_with_different_code_is_renamed(tmp_path: Path) -> None:
     }
     assert qualification.competitors == sorted(qualification.players)
     assert sorted(p.name for p in deals.iterdir()) == ["000", "submissions.json"]
-    # The renamed players play, and are ranked, under their new NAMEs; with
-    # -vv, what the players write is shown under their NAME: Greedor calls ic()
-    result = CliRunner().invoke(cup.app, ["play", "--debug"])
-    assert result.exit_code == 0
-    assert f"{GREEDOR_NAME}'s output:" in result.output
-    assert "ic| " in result.output
-    assert (deals / f"000/{min(team, other)} - {max(team, other)}.json").exists()
-    assert set(rank(deals).points) == {GREEDOR_NAME, team, other}
+    # The renamed players play, and are ranked, under their new NAMEs; the
+    # matches against Greedor are those of the qualification
+    codes = qualification.player_signatures()
+    assert saved_match(deals / "000", codes[team], codes[other]) is None
+    assert run("play") == 0
+    assert saved_match(deals / "000", codes[team], codes[other]) is not None
+    assert set(rank(deals, Options()).points) == {GREEDOR_NAME, team, other}
 
 
 def test_signature_and_tag(tmp_path: Path) -> None:
@@ -865,6 +894,134 @@ def test_qualify_checks_its_input(tmp_path: Path) -> None:
     assert run("qualify") == 1
     # No run wrote the list of competitors
     assert not (tmp_path / "deals/submissions.json").exists()
+
+
+def test_qualify_ignores_the_directories_starting_with_underscore(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    submissions = tmp_path / "submissions"
+    for handle, source in [
+        ("squillero", PROJECT / "submissions/squillero/player.py"),
+        ("alpha", PROJECT / "tests/players/smallest.py"),
+        # Neither loaded nor signed: no_super can't even be loaded
+        ("_draft", PROJECT / "tests/players/idle.py"),
+        ("_broken", PROJECT / "tests/players/no_super.py"),
+    ]:
+        (submissions / handle).mkdir(parents=True)
+        shutil.copy(source, submissions / handle / "player.py")
+    assert run("prepare-deal", *SIZE, "--seed", "1") == 0
+    with caplog.at_level(logging.INFO, logger="sweepstone"):
+        assert run("qualify", "-v") == 0
+    for handle in ("_draft", "_broken"):
+        directory = Path("submissions", handle)
+        assert f"Ignoring {directory}: its name starts with '_'" in caplog.text
+    qualification = Qualification.load(tmp_path / "deals")
+    assert set(qualification.signatures) == {"squillero", "alpha"}
+    assert qualification.players == {GREEDOR_NAME: ["squillero"], SMALLEST: ["alpha"]}
+    assert qualification.rejected == {}
+
+
+def test_qualify_explains_only_with_explain(tmp_path: Path) -> None:
+    submissions = make_submissions(tmp_path)
+    # Not a submission: ignored, but explained
+    shutil.copytree(submissions / "alpha", submissions / "_draft")
+    assert run("prepare-deal", *SIZE, "--seed", "1") == 0
+    # The table tells only who can run and who can't, not why
+    result = CliRunner().invoke(cup.app, ["qualify"])
+    assert result.exit_code == 0
+    assert "can't run" in result.output
+    assert "can't be loaded" not in result.output
+    assert "does not beat" not in result.output
+    # With --explain, a line for each, those that can run first
+    result = CliRunner().invoke(cup.app, ["qualify", "--all", "--explain"])
+    assert result.exit_code == 0
+    lines = [line.strip() for line in result.output.splitlines()]
+    can_run = [line for line in lines if " can run: " in line]
+    assert f"{GREEDOR_NAME} can run: the player to beat, let in by --all" in can_run
+    assert not any("[cached]" in line for line in lines)
+    # The idle player never moves: it forfeited on the only deal, and why
+    # follows, on the next line
+    [idle] = [line for line in can_run if line.startswith(f"{IDLE} can run")]
+    assert idle.endswith("; forfeited once:")
+    assert lines[lines.index(idle) + 1].startswith("play(): no reply after")
+    cannot_run = [line for line in lines if " cannot run: " in line]
+    assert len(cannot_run) == 2
+    assert cannot_run[0].startswith("delta cannot run: can't be loaded: ValueError")
+    # By the NAME of its player, read from its code
+    assert cannot_run[1] == f"{SMALLEST} cannot run: the submission _draft is disabled"
+    assert lines.index(cannot_run[0]) > max(lines.index(line) for line in can_run)
+
+
+FAILING = """
+import sweepstone
+
+
+class Player(sweepstone.Player):
+    NAME = "Always Failing"
+    AUTHOR = "Test"
+    POLITO_ID = "s000000"
+
+    def game_start(self, status: sweepstone.Status) -> None:
+        pass
+
+    def play(self, status: sweepstone.Status) -> int:
+        raise ValueError("failing on purpose")
+"""
+
+
+def test_qualify_stops_after_two_forfeited_deals(tmp_path: Path) -> None:
+    submissions = make_submissions(tmp_path)
+    (submissions / "failing").mkdir()
+    (submissions / "failing/player.py").write_text(FAILING)
+    for _ in range(3):
+        assert run("prepare-deal", *SIZE, "--seed", "1") == 0
+    result = CliRunner().invoke(cup.app, ["qualify", "--all", "--explain"])
+    assert result.exit_code == 0
+    # As in the competition, out after two deals: never played the third
+    qualification = Qualification.load(tmp_path / "deals")
+    failing = qualification.signatures["failing"]
+    deals = sorted((tmp_path / "deals").glob("*/results.json"))
+    played = [
+        sum(failing in m["signatures"] for m in json.loads(p.read_text())["matches"])
+        for p in deals
+    ]
+    assert played == [1, 1, 0]
+    # Why, on a line for each time
+    lines = [line.strip() for line in result.output.splitlines()]
+    [line] = [x for x in lines if x.startswith("Always Failing can run")]
+    assert line.endswith("; forfeited twice:")
+    reasons = lines[lines.index(line) + 1 : lines.index(line) + 3]
+    assert reasons == ["play(): ValueError: failing on purpose"] * 2
+    # Without --all, out whatever its score
+    assert CliRunner().invoke(cup.app, ["qualify"]).exit_code == 0
+    qualification = Qualification.load(tmp_path / "deals")
+    assert "Always Failing" in qualification.excluded
+
+
+@pytest.mark.parametrize("everyone", [False, True])
+def test_qualify_twice_plays_no_game(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, everyone: bool
+) -> None:
+    make_submissions(tmp_path)
+    for _ in range(2):
+        assert run("prepare-deal", *SIZE, "--seed", "1") == 0
+    argv = ["qualify", "-v", *(["--all"] if everyone else [])]
+    assert run(*argv) == 0
+    first = Qualification.load(tmp_path / "deals")
+    files = sorted((tmp_path / "deals").glob(f"*/{RESULTS_FILE}"))
+    assert len(files) == 2
+    before = [path.stat().st_mtime_ns for path in files]
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="sweepstone"):
+        assert run(*argv) == 0
+    # All the results are already there: no game is played, nothing written
+    assert "0 matches to play" in caplog.text
+    assert "done" not in caplog.text
+    assert [path.stat().st_mtime_ns for path in files] == before
+    # And the outcome is the same
+    second = Qualification.load(tmp_path / "deals")
+    assert second.qualification == first.qualification
+    assert second.competitors == first.competitors
 
 
 def test_qualify_with_only_the_player_to_beat(

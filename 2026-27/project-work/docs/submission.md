@@ -108,14 +108,14 @@ done
 uv run sweepstone-cup.py qualify
 ```
 
-`init` writes the configuration, `sweepstone.json`, and `prepare-deal` adds a deal to the pool, in `deals/`: run them only once (see [sweepstone-cup.md](sweepstone-cup.md)). Then `qualify` plays each submission in `submissions/` against *Greedor the Collector*, on the 5 qualifying deals, and prints who qualifies, with the scores. A player that does not beat *Greedor the Collector* is excluded from the competition (see [tournament.md](tournament.md#scoring-the-project-work)).
+`init` writes the configuration, `sweepstone.json`, and `prepare-deal` adds a deal to the pool, in `deals/`: run them only once (see [sweepstone-cup.md](sweepstone-cup.md)). Then `qualify` plays each submission in `submissions/` against *Greedor the Collector*, on the 5 qualifying deals, and prints who qualifies, with the scores. A player that does not beat *Greedor the Collector*, or that forfeits on two deals, is excluded from the competition (see [tournament.md](tournament.md#scoring-the-project-work)).
 
-`qualify` plays all the submissions again at each run, so run it again after each change to the player. If it shows your player as, say, `Chaos Monkey (conflict_0x5B7E1468)`, another submission in `submissions/` has the same `NAME` but different code: see [Teams](#teams).
+`qualify` saves the qualifying games, and plays again only the submissions whose code changed, so run it again after each change to the player. If it shows your player as, say, `Chaos Monkey (conflict_0x5B7E1468)`, another submission in `submissions/` has the same `NAME` but different code: see [Teams](#teams).
 
 > [!IMPORTANT]
-> The results of the matches are stored by the `NAME` of the players. Each new version of your player must have a new `NAME`, for example appending `v2`: otherwise, the results of an old version may be used instead.
+> The results of the matches are stored by the signature of the code of the players, not by their `NAME`s: each new version of your player plays its matches again, from scratch, even if its `NAME` is the same.
 
-What your player writes, such as `print` and `ic`, is shown only with `-vv`, as in `uv run sweepstone-cup.py qualify -vv`, each line after its `NAME` in brackets (see [package.md](package.md#what-the-players-write)).
+What your player writes, such as `print` and `ic`, is shown only with `-vv`, as in `uv run sweepstone-cup.py qualify -vv`, in the log, under its `NAME` (see [package.md](package.md#what-the-players-write)).
 
 To see the hidden cards while debugging, set `"debug": true` in `sweepstone.json` (see [package.md](package.md#sweepstonejson-the-configuration)), and set it back to `false` when done.
 

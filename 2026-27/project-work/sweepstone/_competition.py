@@ -11,10 +11,14 @@ from datetime import date
 from itertools import combinations
 from pathlib import Path
 
-from rich.console import Console
+from rich import box
+from rich.console import Console, ConsoleOptions, RenderResult
+from rich.measure import Measurement
 from rich.table import Table
+from rich.text import Text
 
 from sweepstone._deals import find_deals
+from sweepstone._logger import player_color
 from sweepstone._logger import sweepstone_logger as logger
 from sweepstone._match_runner import max_parallel_matches
 from sweepstone._matches import (
@@ -25,7 +29,7 @@ from sweepstone._matches import (
     read_results,
 )
 from sweepstone._options import Options
-from sweepstone._qualification import Qualification
+from sweepstone._qualification import MAX_FORFEITS, Qualification
 
 __all__ = ["Ranking", "compute_ranking", "play", "rank"]
 
@@ -53,7 +57,10 @@ def play(deals_dir: Path, options: Options, jobs: int | None = None) -> None:
     The competitors are those of `submissions.json`, written by `qualify`,
     known by their NAMEs; it stops if the code of one of them changed after
     the qualification. Runs `jobs` matches in parallel, each on its own
-    CPUs; by default, as many as the CPUs allow.
+    CPUs; by default, as many as the CPUs allow. The matches already played
+    by the same code, the qualifying ones included, whatever the NAMEs of
+    their players then, are not played again: only the rounds they lack are
+    (see `play_matches`).
     """
 
     deal_dirs = find_deals(deals_dir)
@@ -67,7 +74,14 @@ def play(deals_dir: Path, options: Options, jobs: int | None = None) -> None:
             len(paths),
         )
     jobs = jobs or max_parallel_matches(options)
-    play_matches(combinations(sorted(paths), 2), deal_dirs, paths, options, jobs)
+    play_matches(
+        combinations(sorted(paths), 2),
+        deal_dirs,
+        paths,
+        options,
+        jobs,
+        qualification.player_signatures(),
+    )
 
 
 def compute_ranking(players: Iterable[str], results: Iterable[GameResult]) -> Ranking:
@@ -84,7 +98,9 @@ def compute_ranking(players: Iterable[str], results: Iterable[GameResult]) -> Ra
     for result in results:
         for player in result.forfeited:
             forfeits[player].add(result.deal)
-    removed = {player for player, deals in forfeits.items() if len(deals) >= 2}
+    removed = {
+        player for player, deals in forfeits.items() if len(deals) >= MAX_FORFEITS
+    }
     void_deals = set().union(
         *(deals for player, deals in forfeits.items() if player not in removed)
     )
@@ -100,10 +116,15 @@ def compute_ranking(players: Iterable[str], results: Iterable[GameResult]) -> Ra
     return Ranking(points, games, forfeits, removed, void_deals)
 
 
-def rank(deals_dir: Path) -> Ranking:
+def rank(deals_dir: Path, options: Options, *, bar: bool = False) -> Ranking:
     """Reads the results of the competitors, and ranks them.
 
+    The matches of the competitors are found by the signatures of their
+    code, and shown by their NAMEs, both from `submissions.json`. Only the
+    games of the rounds of each deal count, as `options` and its
+    `deal.json` give them, and only from the matches that have them all.
     The title of the ranking holds the day of the most recent result it uses.
+    With `bar`, the ranking is a bar graph of the points, not a table.
 
     Raises
     ------
@@ -112,9 +133,13 @@ def rank(deals_dir: Path) -> Ranking:
     """
 
     qualification = Qualification.load(deals_dir)
-    results = read_results(deals_dir)
     # The others, the qualifier included, are as if never submitted
     players = set(qualification.competitors)
+    # Found by the signatures of their code, shown by their NAMEs
+    signatures = qualification.player_signatures()
+    results = read_results(
+        deals_dir, options, {name: signatures[name] for name in players}
+    )
     if not players:
         raise ValueError(
             f"No competitors in {deals_dir}: no player beats "
@@ -143,8 +168,24 @@ def rank(deals_dir: Path) -> Ranking:
     # The day of the last result in the ranking
     times = [results.played[match] for match in played]
     day = max(times).date() if times else date.today()
-    show_ranking(ranking, results, qualification, day)
+    for player in sorted(ranking.removed):
+        deals = ", ".join(sorted(ranking.forfeits[player]))
+        logger.warning("%s is removed: it forfeited on deals %s", player, deals)
+    if ranking.void_deals:
+        logger.warning(
+            "Deals removed from the pool: %s", ", ".join(sorted(ranking.void_deals))
+        )
+    if bar:
+        show_bars(ranking, day)
+    else:
+        show_ranking(ranking, results, qualification, day)
     return ranking
+
+
+def _title(day: date) -> str:
+    """Returns the title of the ranking, with `day`, when it was played."""
+    # Such as "Wednesday, December 9 2026", without a leading zero on any OS
+    return f"Sweepstone Competition on {day:%A, %B} {day.day} {day.year}"
 
 
 def show_ranking(
@@ -155,17 +196,7 @@ def show_ranking(
     The title holds `day`, when the competition was played.
     """
 
-    for player in sorted(ranking.removed):
-        deals = ", ".join(sorted(ranking.forfeits[player]))
-        logger.warning("%s is removed: it forfeited on deals %s", player, deals)
-    if ranking.void_deals:
-        logger.warning(
-            "Deals removed from the pool: %s", ", ".join(sorted(ranking.void_deals))
-        )
-
-    # Such as "Wednesday, December 9 2026", without a leading zero on any OS
-    title = f"Sweepstone Competition on {day:%A, %B} {day.day} {day.year}"
-    table = Table(title=title)
+    table = Table(title=_title(day))
     for column in ("#", "Player", "Submission", "Points", "Games", "Forfeits"):
         table.add_column(
             column, justify="left" if column in ("Player", "Submission") else "right"
@@ -175,14 +206,67 @@ def show_ranking(
     order = sorted(ranking.points, key=lambda p: ranking.points[p], reverse=True)
     for position, player in enumerate(order, start=1):
         times = results.move_times.get(player, MoveTimes())
+        # Numbers with a comma every three digits, such as 12,345
         table.add_row(
-            str(position),
+            f"{position:,}",
             player,
             ", ".join(qualification.submissions_of(player)),
-            str(ranking.points[player]),
-            str(ranking.games[player]),
-            str(len(ranking.forfeits[player])),
-            f"{1000 * times.total / max(times.count, 1):.1f} ms",
-            f"{1000 * times.max:.1f} ms",
+            f"{ranking.points[player]:,}",
+            f"{ranking.games[player]:,}",
+            f"{len(ranking.forfeits[player]):,}",
+            f"{1000 * times.total / max(times.count, 1):,.1f} ms",
+            f"{1000 * times.max:,.1f} ms",
         )
     Console().print(table)
+
+
+def show_bars(ranking: Ranking, day: date) -> None:
+    """Prints the points of the players left in the competition as bars.
+
+    The players are sorted by points; each bar is in the color of its player,
+    and the longest, of the first player, fills the width of the terminal.
+    The title holds `day`, when the competition was played.
+    """
+
+    table = Table(title=_title(day), box=box.SIMPLE_HEAD, expand=True)
+    table.add_column("Player")
+    table.add_column("Points", justify="right")
+    table.add_column("", ratio=1)
+    order = sorted(ranking.points, key=lambda p: ranking.points[p], reverse=True)
+    top = max([ranking.points[p] for p in order] + [0])
+    for player in order:
+        points = ranking.points[player]
+        color = player_color(player)
+        table.add_row(
+            Text(player, style=f"bold {color}"),
+            f"{points:,}",
+            _Bar(max(points, 0) / top if top else 0, color),
+        )
+    Console().print(table)
+
+
+class _Bar:
+    """A bar as long as `fraction` of the width it is given, in `style`.
+
+    The end of the bar is drawn in eighths of a character, so that bars with
+    close values still look different.
+    """
+
+    # The blocks from one to seven eighths of a character wide
+    PARTS = ("", "▏", "▎", "▍", "▌", "▋", "▊", "▉")
+
+    def __init__(self, fraction: float, style: str) -> None:
+        self._fraction = fraction
+        self._style = style
+
+    def __rich_console__(
+        self, console: Console, options: ConsoleOptions
+    ) -> RenderResult:
+        eighths = round(self._fraction * options.max_width * 8)
+        full, part = divmod(eighths, 8)
+        yield Text("█" * full + self.PARTS[part], style=self._style)
+
+    def __rich_measure__(
+        self, console: Console, options: ConsoleOptions
+    ) -> Measurement:
+        return Measurement(1, options.max_width)

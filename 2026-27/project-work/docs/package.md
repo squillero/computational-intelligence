@@ -89,8 +89,8 @@ The value of each card is in `status.deck`. Everything else in the package is th
 From the `project-work` directory, `uv run sweepstone-cup.py` runs the competition in four steps. Each step reads the configuration, [`sweepstone.json`](#sweepstonejson-the-configuration) in the current directory, or the file given with `-c`, with the directories of the competition, the player to beat, and the options of the games, and refuses to run without it. `sweepstone-cup.py init` writes it, with all the defaults and a random seed, drawn anew at each `init` but then fixed in the file, ready to edit; it stops with an error if the file already exists:
 
 1. `sweepstone-cup.py prepare-deal` adds a deal to the pool: it creates a directory in `deals/` (creating `deals/` itself if needed) with a `deal.json` that holds the deal. The size of the deal has no default: give the number of cards and of discarded cards, with `--num-cards` and `--discarded`. The deals are numbered `000`, `001`, …, after those already in `deals/`, which are left as they are. The pool is made by running `prepare-deal` once for each deal: with the same size, each run adds a different deal of that size.
-2. `sweepstone-cup.py qualify` plays each submission against the player to beat, *Greedor the Collector* by default, on the first 5 deals, prints who can run and who can't, and writes `deals/submissions.json` (see [below](#dealssubmissionsjson-the-players)). A submission is the directory `submissions/<github-handle>`, and its player is known by its `NAME`: the submissions with the same `NAME` and the same code (see [below](#dealssubmissionsjson-the-players)) are one player, the player of a team. If the code of the submissions with the same `NAME` differs, each group with the same code becomes a player of its own, named after the tag of its code, such as `Chaos Monkey (conflict_0x5B7E1468)` (see [submission.md](submission.md#teams)). The player to beat is the only submission whose player has the `NAME` given as `qualifier` in the configuration: if no submission has it, or more than one, `qualify` stops. A submission that can't be loaded is rejected. `qualify` needs the deals: if there are none, it stops, and `prepare-deal` must run first. Each run of `qualify` plays all the submissions again, from scratch, and keeps none of the qualifying matches: only the previous `submissions.json` is kept, renamed with the date and time, as `deals/submissions-YYYYMMDD-HHMMSS.json`.
-3. `sweepstone-cup.py play` plays, on each deal, all the matches between the competitors. The results of each match go in the directory of the deal, in `A - B.json`, where `A` and `B` are the `NAME`s of the two players in alphabetical order (such as `Chaos Monkey - Sequential Hammer.json`); the file holds all the games, two for each round, A moving first and B moving first. If the code of a competitor changed after `qualify`, `play` stops: run `qualify` again.
+2. `sweepstone-cup.py qualify` plays each submission against the player to beat, *Greedor the Collector* by default, on the first 5 deals, prints who can run and who can't, and writes `deals/submissions.json` (see [below](#dealssubmissionsjson-the-players)). A submission is the directory `submissions/<github-handle>`; a directory whose name starts with `_` is not one, and is ignored. Its player is known by its `NAME`: the submissions with the same `NAME` and the same code (see [below](#dealssubmissionsjson-the-players)) are one player, the player of a team. If the code of the submissions with the same `NAME` differs, each group with the same code becomes a player of its own, named after the tag of its code, such as `Chaos Monkey (conflict_0x5B7E1468)` (see [submission.md](submission.md#teams)). The player to beat is the only submission whose player has the `NAME` given as `qualifier` in the configuration: if no submission has it, or more than one, `qualify` stops. A submission that can't be loaded is rejected. The deals are played in order: as in the competition, a player that forfeits on two of them is out, plays no more deals, and can't run, whatever its score. `qualify` needs the deals: if there are none, it stops, and `prepare-deal` must run first. The qualifying matches, one round each, are saved in the directories of their deals, as those of `play` (see [below](#dealsdresultsjson-the-results-of-the-matches)): another run of `qualify` plays only the submissions that are new, or whose code changed. The previous `submissions.json` is kept, renamed with the date and time, as `deals/submissions-YYYYMMDD-HHMMSS.json`.
+3. `sweepstone-cup.py play` plays, on each deal, all the matches between the competitors. The results of the matches on a deal go in its directory, in `results.json`, each match with all its games, two for each round, each player moving first once, and known only by the signatures of the code of its players, not their `NAME`s (see [below](#dealsdresultsjson-the-results-of-the-matches)). A match already played by the same code, by `qualify` too, is not played again, whatever the `NAME`s: only the rounds it lacks, if any, are played, and added to it. If the code of a competitor changed after `qualify`, `play` stops: run `qualify` again.
 4. `sweepstone-cup.py rank` reads the results of the competitors and prints the ranking, following the rules of [tournament.md](tournament.md#scoring-the-project-work). Its title has the day of the most recent result it uses, from the time `play` wrote in it.
 
 `qualify` must run before `play`, and `play` before `rank`; `prepare-deal` can run any time before `play`, as many times as needed. In `qualify` and `play`, the matches run in parallel, each on its own CPUs. `play` skips the matches whose results already exist: after an interruption, run it again to go on. All the files are JSON: see [The JSON Files](#the-json-files) for what each holds. What the players write is shown only with `-vv` (see [below](#what-the-players-write)).
@@ -117,7 +117,14 @@ uv run sweepstone-cup.py rank
 
 ### What the Players Write
 
-`qualify` and `play` run each player in a process of its own. What the process writes on the standard output and error, such as `print`, `ic`, `logging`, and warnings, even from compiled code, is shown on the screen only with `-vv` or `--debug`, as in `uv run sweepstone-cup.py play -vv`, each line after the `NAME` of the player in brackets, in its own color, such as `[Greedor the Collector] ic| player.py:21 in game_start() at 14:12:14.683`; while `qualify` loads a submission, after the name of its directory. Without `-vv`, or `default_verbosity` set to `DEBUG`, it is dropped, and it is never saved.
+`qualify` and `play` run each player in a process of its own. What the process writes on the standard output and error, such as `print`, `ic`, `logging`, and warnings, even from compiled code, is shown on the screen only with `-vv` or `--debug`, as in `uv run sweepstone-cup.py play -vv`. It is shown in the log, in italics: the lines written together, until the player is quiet for 0.1 s, are one entry, under the `NAME` of the player, such as:
+
+```text
+14:12:14 DEBUG    Greedor the Collector's output:
+                  ic| player.py:21 in game_start() at 14:12:14.683
+```
+
+While `qualify` loads a submission, the entry is under the name of its directory. Without `-vv`, or `default_verbosity` set to `DEBUG`, it is dropped, and it is never saved.
 
 ## The JSON Files
 
@@ -129,7 +136,7 @@ All the files of the competition are JSON: `init` and `prepare-deal` write some 
 | `deals/D/deal.json` | `prepare-deal` | `qualify`, `play` | A deal of the pool, with its rounds and debug mode, if given. |
 | `deals/submissions.json` | `qualify` | `play`, `rank` | The players, the competitors, and the qualification. |
 | `deals/submissions-YYYYMMDD-HHMMSS.json` | `qualify` | nobody | A previous `submissions.json`, kept as a backup. |
-| `deals/D/A - B.json` | `play` | `rank` | The results of the match between A and B on deal D. |
+| `deals/D/results.json` | `qualify`, `play` | `qualify`, `play`, `rank` | The results of the matches on deal D, by the signatures of the players. |
 
 ### `sweepstone.json`: the Configuration
 
@@ -192,7 +199,7 @@ Each run of `prepare-deal` writes one, for the deal it adds, in `deals/000/deal.
 
 ### `deals/submissions.json`: the Players
 
-The `deals/submissions.json` written by `qualify` is all that `play` and `rank` need. It holds the `NAME` of the player to beat (`qualifier`), the directory of the submissions, the qualifying deals, each player that can be loaded with its submissions (`players`), the signature of the code of each submission (`signatures`), the `NAME`s of the `competitors`, why each other player can't run (`excluded`), why each submission that is not a player isn't (`rejected`), and, for each player that played the `qualification`, its total score over the 10 games against *Greedor the Collector*, one round on each of the 5 deals, followed by Greedor's total in the same games. With `--all`, Greedor plays the qualification too, against itself, and is listed with its two totals. For example, with two students who chose the same `NAME` for different players:
+The `deals/submissions.json` written by `qualify` is all that `play` and `rank` need. It holds the `NAME` of the player to beat (`qualifier`), the directory of the submissions, the qualifying deals, each player that can be loaded with its submissions (`players`), the signature of the code of each submission (`signatures`), the `NAME`s of the `competitors`, why each other player can't run (`excluded`), why each submission that is not a player isn't (`rejected`), and, for each player that played the `qualification`, its total score over the 10 games against *Greedor the Collector*, one round on each of the 5 deals (fewer for a player out after forfeiting on two deals), followed by Greedor's total in the same games. With `--all`, Greedor plays the qualification too, against itself, and is listed with its two totals. For example, with two students who chose the same `NAME` for different players:
 
 ```json
 {
@@ -230,50 +237,48 @@ The signature of a submission is the 512-bit BLAKE2b of all its files, and the t
 
 Each run of `qualify` writes a new `submissions.json`, and keeps the previous one renamed with the date and time, as `deals/submissions-YYYYMMDD-HHMMSS.json`; nothing reads the backups.
 
-### `deals/D/A - B.json`: the Results of a Match
+### `deals/D/results.json`: the Results of the Matches
 
-`play` writes one for each match, in the directory of its deal, where `A` and `B` are the `NAME`s of the two players in alphabetical order (such as `deals/000/Chaos Monkey - Sequential Hammer.json`). It holds:
+`qualify` and `play` write one for each deal, in its directory, with all the matches played on it. A player is known in it only by the signature of its code, as in [`submissions.json`](#dealssubmissionsjson-the-players), never by its `NAME`: the `NAME`s shown on the screen and in the ranking are those of `submissions.json`. So, a player renamed, such as `Chaos Monkey (conflict_0x5B7E1468)` after a conflict, keeps the games it played under its old `NAME`; a player whose code changed, even with the same `NAME`, has played no game yet. The file holds `matches`, a list; for each match:
 
-- `deal`: the name of the directory of the deal.
-- `players`: the `NAME`s of the two players, A and B.
-- `played`: when the match ended, in local time with its offset from UTC, such as `"2026-12-09T15:30:00+01:00"`.
-- `games`: the games of the match, two for each round, A moving first and B moving first. For each game, the `round` (from 0), the player that moved `first`, the `scores` of both players, the players that `forfeited` (an empty list if none did), and the `history`, all the cards played, by both players, in order, as in [`Status`](#the-status-class).
-- `move_times`: for each player, the time of its moves over the whole match, in seconds: their number (`count`), their sum (`total`), and the longest (`max`).
+- `signatures`: the signatures of the code of the two players, in alphabetical order: the first is side 0, the second side 1.
+- `played`: when the match ended, or its last rounds, in local time with its offset from UTC, such as `"2026-12-09T15:30:00+01:00"`.
+- `games`: the games of the match, two for each round, side 0 moving first and side 1 moving first. For each game, the `round` (from 0), the side that moved `first`, the `scores` of the two sides, the sides that `forfeited` (an empty list if none did), the `reasons` why each side forfeited (`null` for a side that didn't), such as `"play(): IndexError: list index out of range"`, and the `history`, all the cards played, by both players, in order, as in [`Status`](#the-status-class).
+- `move_times`: for each side, the time of its moves over the whole match, in seconds: their number (`count`), their sum (`total`), and the longest (`max`).
 
-For example, one round on the deal above:
+For example, one match of one round on the deal above, between *Greedor the Collector*, side 0, and *Chaos Monkey*, side 1 (the signatures, 128 hexadecimal digits each, are cut short):
 
 ```json
 {
-    "deal": "000",
-    "players": ["Chaos Monkey", "Greedor the Collector"],
-    "played": "2026-12-09T15:30:00+01:00",
-    "games": [
+    "matches": [
         {
-            "round": 0,
-            "first": "Chaos Monkey",
-            "scores": {
-                "Chaos Monkey": 0,
-                "Greedor the Collector": 22
-            },
-            "forfeited": [],
-            "history": [1, 4, 2, 5, 6, 8]
-        },
-        {
-            "round": 0,
-            "first": "Greedor the Collector",
-            "scores": {
-                "Chaos Monkey": 0,
-                "Greedor the Collector": 2
-            },
-            "forfeited": [],
-            "history": [1, 5, 6, 8, 2, 4]
+            "signatures": ["51ab…", "9c3f…"],
+            "played": "2026-12-09T15:30:00+01:00",
+            "games": [
+                {
+                    "round": 0,
+                    "first": 0,
+                    "scores": [2, 0],
+                    "forfeited": [],
+                    "reasons": [null, null],
+                    "history": [1, 5, 6, 8, 2, 4]
+                },
+                {
+                    "round": 0,
+                    "first": 1,
+                    "scores": [22, 0],
+                    "forfeited": [],
+                    "reasons": [null, null],
+                    "history": [1, 4, 2, 5, 6, 8]
+                }
+            ],
+            "move_times": [
+                {"count": 6, "total": 8.92e-05, "max": 2.72e-05},
+                {"count": 6, "total": 3.08e-05, "max": 1.07e-05}
+            ]
         }
-    ],
-    "move_times": {
-        "Chaos Monkey": {"count": 6, "total": 3.08e-05, "max": 1.07e-05},
-        "Greedor the Collector": {"count": 6, "total": 8.92e-05, "max": 2.72e-05}
-    }
+    ]
 }
 ```
 
-`play` writes each file at the end of its match, so a file that exists holds a whole match: `play` skips it when run again. To play a match again, delete its file.
+The file is written again at the end of each match, so it holds whole rounds. A match is played only once: when it is in the file, `qualify` and `play` play only the rounds it lacks, if any, and add them to it; with more rounds than a deal asks for, only its first rounds count. To play the matches of a deal again anyway, delete its `results.json`.
