@@ -365,27 +365,33 @@ def test_players_are_listed(deals: Path, capsys: pytest.CaptureFixture[str]) -> 
     (deals.parent / "submissions/delta").mkdir(parents=True)
     shutil.copy(PLAYERS / "no_super.py", deals.parent / "submissions/delta/player.py")
     show_players(Qualification.load(deals))
-    rows = [line for line in capsys.readouterr().out.splitlines() if "│" in line]
+    text = capsys.readouterr().out
+    rows = [line for line in text.splitlines() if "│" in line]
     cells = [[cell.strip() for cell in row.split("│")[1:-1]] for row in rows]
     # The rows, under the heading, each player with its id, by NAME
     assert cells == [
         ["1", ALPHA, "alpha, alpha2", "qualified"],
-        ["2", BETA, "beta", "not qualified"],
-        # Brackets in a NAME are text, not markup
-        ["3", "[Greedor]", "sq", "qualifier"],
+        ["2", BETA, "beta", ""],
+        # Brackets in a NAME are text, not markup; the qualifier is marked
+        ["3", "[Greedor]*", "sq", ""],
         # No player, no id
-        ["", "No Super", "delta", "not qualified"],
+        ["", "No Super", "delta", ""],
         # Or unknown
-        ["", UNKNOWN_NAME, "epsilon", "not qualified"],
+        ["", UNKNOWN_NAME, "epsilon", ""],
     ]
-    # The qualifier that competes is marked, and the mark explained
-    assert "the qualifier" not in capsys.readouterr().out
+    # The mark is explained under the table
+    assert "* the qualifier" in text
+    # The same, when the qualifier competes, but for its outcome
     qualification = Qualification.load(deals)
     qualification.competitors.append("[Greedor]")
     show_players(qualification)
-    text = capsys.readouterr().out
-    assert "│  3 │ [Greedor]* " in text
-    assert "* the qualifier" in text
+    rows = [line for line in capsys.readouterr().out.splitlines() if "│" in line]
+    assert [cell.strip() for cell in rows[2].split("│")[1:-1]] == [
+        "3",
+        "[Greedor]*",
+        "sq",
+        "qualified",
+    ]
 
 
 # Playing some matches again

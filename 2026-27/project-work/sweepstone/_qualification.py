@@ -49,7 +49,7 @@ MAX_FORFEITS = 2
 SUBMISSIONS_FILE = "submissions.json"
 # The NAME shown for a submission whose player has none that can be read
 UNKNOWN_NAME = "Unknown soldier"
-# After the NAME of the qualifier, when it competes, in `players`
+# After the NAME of the qualifier, in `players`
 QUALIFIER_MARK = Text("*", style="bold bright_yellow")
 
 
@@ -594,39 +594,40 @@ def show_players(qualification: Qualification) -> None:
     """Prints the players, by NAME, with their ids, submissions, and who qualified.
 
     The id of a player, a number, stands for its NAME in `play --player`.
-    The qualifier, when it competes, is marked with `QUALIFIER_MARK`, which
-    a note under the table explains.
+    The Outcome is `qualified`, for the competitors, or nothing. The
+    qualifier is marked with `QUALIFIER_MARK`, which a note under the table
+    explains.
 
     The submissions that can't be loaded, and so are no player, come last,
     by the name of their directory, with the NAME in their code, read
     without running it (see `declared_name`), or `UNKNOWN_NAME`.
     """
 
-    qualifier = qualification.qualifier
-    table = Table(title="Players")
+    table = Table(
+        title="Players",
+        caption=Text.assemble(QUALIFIER_MARK, " the qualifier"),
+        caption_justify="left",
+    )
     table.add_column("Id", justify="right")
     for column in ("Player", "Submissions", "Outcome"):
         table.add_column(column)
     for id_, name in qualification.player_ids().items():
-        submissions = qualification.players[name]
-        if name in qualification.competitors:
-            outcome = "[green]qualified[/green]"
-        elif name == qualifier:
-            # The qualifier, when it does not take part
-            outcome = "qualifier"
-        else:
-            outcome = "[red]not qualified[/red]"
+        qualified = name in qualification.competitors
         # As text, not markup: a NAME may hold brackets
         shown = Text(name)
-        if name == qualifier and name in qualification.competitors:
+        if name == qualification.qualifier:
             shown.append_text(QUALIFIER_MARK)
-            table.caption = Text.assemble(QUALIFIER_MARK, " the qualifier")
-        table.add_row(id_, shown, Text(", ".join(submissions)), outcome)
+        table.add_row(
+            id_,
+            shown,
+            Text(", ".join(qualification.players[name])),
+            "[green]qualified[/green]" if qualified else "",
+        )
     for submission in sorted(qualification.rejected):
         path = Path(qualification.submissions) / submission / PLAYER_FILE
         name = declared_name(path) or UNKNOWN_NAME
         # No id: it is no player
-        table.add_row("", Text(name), Text(submission), "[red]not qualified[/red]")
+        table.add_row("", Text(name), Text(submission), "")
     Console().print(table)
 
 
