@@ -1024,6 +1024,38 @@ def test_qualify_twice_plays_no_game(
     assert second.competitors == first.competitors
 
 
+def test_play_keeps_the_games_of_a_player_renamed_by_a_conflict(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    submissions = tmp_path / "submissions"
+    for handle, source in [
+        ("squillero", PROJECT / "submissions/squillero/player.py"),
+        ("alpha", PROJECT / "tests/players/smallest.py"),
+    ]:
+        (submissions / handle).mkdir(parents=True)
+        shutil.copy(source, submissions / handle / "player.py")
+    for _ in range(2):
+        assert run("prepare-deal", *SIZE, "--seed", "1") == 0
+    assert run("qualify", "--all") == 0
+    assert run("play") == 0
+    # Another player with the same NAME, but other code: alpha is renamed
+    (submissions / "gamma").mkdir()
+    code = (PROJECT / "tests/players/smallest.py").read_text("utf-8")
+    (submissions / "gamma/player.py").write_text(code + "\nOTHER = 1\n", "utf-8")
+    assert run("qualify", "--all") == 0
+    players = Qualification.load(tmp_path / "deals").players
+    [renamed] = [name for name, team in players.items() if team == ["alpha"]]
+    assert renamed.startswith(f"{SMALLEST} (conflict_0x")
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="sweepstone"):
+        assert run("play", "-v") == 0
+    # On each deal, Greedor against alpha is already played, whatever the
+    # NAME of alpha, and against gamma by the qualification: only alpha
+    # against gamma is new
+    assert "2 matches to play" in caplog.text
+    assert "4 already played" in caplog.text
+
+
 def test_qualify_with_only_the_player_to_beat(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
