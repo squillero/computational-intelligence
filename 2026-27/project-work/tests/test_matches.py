@@ -166,9 +166,9 @@ def test_the_deals_are_numbers_in_the_messages(
         )
     messages = [r.getMessage() for r in caplog.records]
     # When the match starts, and after each game, with its score
-    assert f"Deal 0: {ALPHA} vs. {BETA}" in messages
-    scores = [m for m in messages if m.startswith("Starting deal 0: ")]
+    assert f"Starting deal 0: {ALPHA} vs. {BETA}" in messages
+    scores = [m for m in messages if m.startswith("Deal 0: ")]
     assert len(scores) == len(result["games"]) == 2
     for message, game in zip(scores, result["games"]):
         alpha, beta = game["scores"][ALPHA], game["scores"][BETA]
-        assert message == f"Starting deal 0: {ALPHA} {alpha} - {beta} {BETA}"
+        assert message == f"Deal 0: {ALPHA} {alpha} - {beta} {BETA}"

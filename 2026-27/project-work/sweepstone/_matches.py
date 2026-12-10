@@ -170,7 +170,7 @@ def play_match(
         for round_number, first in product(rounds, (0, 1)):
             status = manager.play_game(options.deal, first)
             logger.debug(
-                "Starting deal %s: %s %d - %d %s",
+                "Deal %s: %s %d - %d %s",
                 deal_number(deal),
                 pair[0],
                 status.score(0),
@@ -404,7 +404,7 @@ def play_matches(
         sides, deal = match.sides, match.results.deal
         first_round = _rounds_saved(match)
         # When the match starts
-        logger.info("Deal %s: %s vs. %s", deal_number(deal), *sorted(sides))
+        logger.info("Starting deal %s: %s vs. %s", deal_number(deal), *sorted(sides))
         view = play_match(
             sides,
             (paths[sides[0]], paths[sides[1]]),
