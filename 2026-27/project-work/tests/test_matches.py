@@ -6,12 +6,18 @@
 """Tests how the matches are saved in the deals, and played only once."""
 
 import json
+import logging
 from pathlib import Path
 
 import pytest
 
 from sweepstone._deals import find_deals, prepare_deal
-from sweepstone._matches import RESULTS_FILE, complete_rounds, play_matches
+from sweepstone._matches import (
+    RESULTS_FILE,
+    complete_rounds,
+    deal_number,
+    play_matches,
+)
 from sweepstone._options import Options, Timeouts
 
 PLAYERS = Path(__file__).parent / "players"
@@ -137,3 +143,32 @@ def test_a_player_never_plays_against_itself(
     with pytest.raises(ValueError, match="never plays against itself"):
         play_matches([pair], [tmp_path], {}, Options(), 1, signatures)
     assert not list(tmp_path.iterdir())
+
+
+def test_the_deals_are_numbers_in_the_messages(
+    deals: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    assert [deal_number(d) for d in ("000", "007", "120", "x")] == [
+        "0",
+        "7",
+        "120",
+        "x",
+    ]
+    paths = {name: PLAYERS / "smallest.py" for name in (ALPHA, BETA)}
+    with caplog.at_level(logging.DEBUG, logger="sweepstone"):
+        [result] = play_matches(
+            [(ALPHA, BETA)],
+            find_deals(deals),
+            paths,
+            OPTIONS,
+            1,
+            {ALPHA: "a", BETA: "b"},
+        )
+    messages = [r.getMessage() for r in caplog.records]
+    # When the match starts, and after each game, with its score
+    assert f"Deal 0: {ALPHA} vs. {BETA}" in messages
+    scores = [m for m in messages if m.startswith("Starting deal 0: ")]
+    assert len(scores) == len(result["games"]) == 2
+    for message, game in zip(scores, result["games"]):
+        alpha, beta = game["scores"][ALPHA], game["scores"][BETA]
+        assert message == f"Starting deal 0: {ALPHA} {alpha} - {beta} {BETA}"

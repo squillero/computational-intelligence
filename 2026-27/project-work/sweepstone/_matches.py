@@ -138,6 +138,11 @@ def complete_rounds(games: Iterable[dict]) -> int:
     return complete
 
 
+def deal_number(deal: str) -> str:
+    """Returns the name of a deal for the messages: 7 for 007."""
+    return str(int(deal)) if deal.isdigit() else deal
+
+
 def play_match(
     pair: tuple[str, str],
     paths: tuple[Path, Path],
@@ -164,6 +169,14 @@ def play_match(
         rounds = range(first_round, options.rounds)
         for round_number, first in product(rounds, (0, 1)):
             status = manager.play_game(options.deal, first)
+            logger.debug(
+                "Starting deal %s: %s %d - %d %s",
+                deal_number(deal),
+                pair[0],
+                status.score(0),
+                status.score(1),
+                pair[1],
+            )
             games.append(
                 {
                     "round": round_number,
@@ -391,7 +404,7 @@ def play_matches(
         sides, deal = match.sides, match.results.deal
         first_round = _rounds_saved(match)
         # When the match starts
-        logger.info("Deal %s: %s vs. %s", deal, *sorted(sides))
+        logger.info("Deal %s: %s vs. %s", deal_number(deal), *sorted(sides))
         view = play_match(
             sides,
             (paths[sides[0]], paths[sides[1]]),

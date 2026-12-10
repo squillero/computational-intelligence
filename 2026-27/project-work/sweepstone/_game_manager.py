@@ -117,10 +117,6 @@ class GameManager:
                 break
             self._apply(status, side, int(move))
             side = 1 - side
-
-        logger.debug(
-            "%s %d - %d %s", names[0], status.score(0), status.score(1), names[1]
-        )
         return status
 
     @staticmethod
