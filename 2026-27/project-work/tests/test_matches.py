@@ -11,11 +11,10 @@ from pathlib import Path
 
 import pytest
 
-from sweepstone._deals import find_deals, prepare_deal
+from sweepstone._deals import deal_number, find_deals, prepare_deal
 from sweepstone._matches import (
     RESULTS_FILE,
     complete_rounds,
-    deal_number,
     game_number,
     play_matches,
 )

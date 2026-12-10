@@ -16,13 +16,12 @@ from rich.measure import Measurement
 from rich.table import Table
 from rich.text import Text
 
-from sweepstone._deals import find_deals
+from sweepstone._deals import deal_number, find_deals
 from sweepstone._logger import player_color
 from sweepstone._logger import sweepstone_logger as logger
 from sweepstone._match_runner import max_parallel_matches
 from sweepstone._matches import (
     GameResult,
-    deal_number,
     play_matches,
     read_results,
 )
@@ -130,7 +129,7 @@ def _chosen_deals(
         # The names of the deals are numbers, so 7 is 007
         found = [d for d in deal_dirs if deal.isdigit() and int(d.name) == int(deal)]
         if not found:
-            names = ", ".join(d.name for d in deal_dirs)
+            names = _numbers(d.name for d in deal_dirs)
             raise ValueError(f"No deal {deal!r} in {deals_dir}: use one of {names}")
         chosen.extend(found)
     return [d for d in deal_dirs if d in chosen]
@@ -266,11 +265,11 @@ def rank(
     times = [results.played[match] for match in played]
     day = max(times).date() if times else date.today()
     for removed in sorted(ranking.removed):
-        deals = ", ".join(sorted(ranking.forfeits[removed]))
+        deals = _numbers(sorted(ranking.forfeits[removed]))
         logger.info("%s is removed: it forfeited on deals %s", removed, deals)
     if ranking.void_deals:
         logger.info(
-            "Deals removed from the pool: %s", ", ".join(sorted(ranking.void_deals))
+            "Deals removed from the pool: %s", _numbers(sorted(ranking.void_deals))
         )
     if not shown:
         show_ranking(ranking, qualification, day, bar=bar, deals=chosen)
@@ -394,7 +393,7 @@ def show_deals_of(
 
 
 def _numbers(deals: Iterable[str]) -> str:
-    """Returns the numbers of `deals`, such as `1, 3, 5`, for the notes."""
+    """Returns the numbers of `deals`, such as `1, 3, 5`, for the messages."""
     return ", ".join(deal_number(deal) for deal in deals)
 
 
@@ -426,7 +425,7 @@ def show_ranking(
     title = _title(day)
     caption = None
     if deals is not None:
-        caption = f"Only on deals {', '.join(deal_number(d) for d in deals)}"
+        caption = f"Only on deals {_numbers(deals)}"
     # As wide as the title, at least, so that it fits on one line
     table = Table(
         title=title,

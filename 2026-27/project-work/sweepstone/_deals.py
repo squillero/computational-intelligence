@@ -19,6 +19,7 @@ __all__ = [
     "SETTINGS_FILE",
     "VERBOSITIES",
     "Settings",
+    "deal_number",
     "find_deals",
     "has_deals",
     "load_deal",
@@ -104,16 +105,25 @@ def prepare_deal(
         data |= {"debug": debug} if debug is not None else {}
         (directory / DEAL_FILE).write_text(to_json(data), encoding="utf-8")
     if num_deals == 1:
-        logger.info("Added deal %s to %s", directories[0].name, deals_dir)
+        logger.info("Added deal %s to %s", deal_number(directories[0].name), deals_dir)
     else:
         logger.info(
             "Added %d deals to %s: %s to %s",
             num_deals,
             deals_dir,
-            directories[0].name,
-            directories[-1].name,
+            deal_number(directories[0].name),
+            deal_number(directories[-1].name),
         )
     return directories
+
+
+def deal_number(deal: str) -> str:
+    """Returns the name of a deal as shown, in tables and messages: 7 for 007.
+
+    The directory of a deal is named by its number with three digits, so
+    that the directories sort as the deals; a name that is no number, as is.
+    """
+    return str(int(deal)) if deal.isdigit() else deal
 
 
 def _check_is_directory(deals_dir: Path) -> None:

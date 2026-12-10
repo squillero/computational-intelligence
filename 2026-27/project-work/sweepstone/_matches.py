@@ -16,7 +16,7 @@ from pathlib import Path
 from queue import Queue
 from typing import Self
 
-from sweepstone._deals import find_deals, load_deal
+from sweepstone._deals import deal_number, find_deals, load_deal
 from sweepstone._game_manager import GameManager
 from sweepstone._logger import sweepstone_logger as logger
 from sweepstone._match_runner import MatchRunner
@@ -138,11 +138,6 @@ def complete_rounds(games: Iterable[dict]) -> int:
     return complete
 
 
-def deal_number(deal: str) -> str:
-    """Returns the name of a deal for the messages: 7 for 007."""
-    return str(int(deal)) if deal.isdigit() else deal
-
-
 def game_number(round_number: int, first: int) -> int:
     """Returns the number of a game in its match, from 1.
 
@@ -206,7 +201,7 @@ def play_match(
     """
 
     if options.deal is None:
-        raise ValueError(f"No deal in the options of deal {deal}")
+        raise ValueError(f"No deal in the options of deal {deal_number(deal)}")
     games = list()
     with MatchRunner(paths, options, slot, labels=pair) as runner:
         manager = GameManager(runner)

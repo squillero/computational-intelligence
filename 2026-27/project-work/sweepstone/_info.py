@@ -11,6 +11,7 @@ from rich.console import Console
 from rich.table import Table
 from rich.text import Text
 
+from sweepstone._deals import deal_number
 from sweepstone._matches import MoveTimes, read_matches_of
 from sweepstone._qualification import (
     NOT_QUALIFIED,
@@ -156,7 +157,7 @@ def show_player(deals_dir: Path, qualification: Qualification, player: str) -> N
     table = Table(title=title, min_width=len(title))
     # The opponent, and its score after that of the player, under the same name
     columns = (
-        ("Deal", "left"),
+        ("Deal", "right"),
         ("Opponent", "left"),
         ("Round", "right"),
         ("First", "left"),
@@ -193,7 +194,7 @@ def show_player(deals_dir: Path, qualification: Qualification, player: str) -> N
                     notes.append("; ")
                 notes.append(f"Opponent forfeited: {why}", style="dim")
             table.add_row(
-                match["deal"],
+                deal_number(match["deal"]),
                 Text(other),
                 str(game["round"]),
                 "yes" if game["first"] == name else "",

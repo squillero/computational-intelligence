@@ -11,6 +11,7 @@ The matches are written by hand, so no player is run.
 
 import json
 import logging
+import re
 import shutil
 from datetime import datetime
 from pathlib import Path
@@ -328,7 +329,8 @@ def test_rank_warns_of_the_removed_players_and_deals(
     # The outcome of the rules, not a problem: no warning
     [record] = [r for r in caplog.records if "removed from the pool" in r.message]
     assert record.levelno == logging.INFO
-    assert record.message == "Deals removed from the pool: 001"
+    # By number, not by the name of its directory
+    assert record.message == "Deals removed from the pool: 1"
     assert ranking.void_deals == {"001"}
 
 
@@ -573,7 +575,8 @@ def test_a_player_is_shown_with_its_games(
         assert text.startswith(f"1. {ALPHA}, by alpha, qualified: ✔")
         assert f"Qualification 30 - 20 against {GAMMA}" in text
         # Two games on each match, against the qualifier too
-        rows = [line for line in text.splitlines() if line.startswith("│ 00")]
+        # The deals by number, not by the names of their directories
+        rows = [line for line in text.splitlines() if re.match(r"│ +[01] │", line)]
         assert len(rows) == 6
         assert sum(why in row for row in rows) == 2
         # Its score, when it forfeited, is not available
@@ -750,7 +753,7 @@ def test_play_again_some_matches(three_players: Path) -> None:
 @pytest.mark.parametrize(
     ("choice", "error"),
     [
-        ({"deals": ["2"]}, "No deal '2'.*000, 001"),
+        ({"deals": ["2"]}, "No deal '2'.*use one of 0, 1$"),
         ({"deals": ["first"]}, "No deal 'first'"),
         ({"players": ["Delta"]}, "Not a valid id, player name, or submission: 'Delta'"),
         ({"players": [ALPHA, BETA, GAMMA]}, "3 players given"),
