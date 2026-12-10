@@ -26,7 +26,7 @@ games. `init`, before them, writes it, to edit.
                 --deal and --player choose some, and --force plays them again,
                 or, alone, all of them
   rank          reads the results, and prints the ranking
-  help          shows the help, or that of a command, as --help
+  help          shows the help, or that of a command
 
 -q shows only the warnings and the errors; -v also the progress; -vv, or
 --debug, also every game, and what the players write, such as print and ic,
@@ -52,6 +52,7 @@ from typing import Annotated, Any
 
 import typer
 import typer.core
+import typer.rich_utils
 
 from sweepstone._competition import play, rank
 from sweepstone._deals import (
@@ -87,19 +88,56 @@ class CommonOptions:
 # The command line
 
 HELP = "Runs the Sweepstone competition (see https://github.com/squillero/computational-intelligence/)"
-EPILOG = """\
-Run [bold]sweepstone-cup.py COMMAND --help[/] for the options of a command.
 
-All the commands take:
-  [bold]-c[/], [bold]--configuration[/] the configuration file, instead of sweepstone.json
-  [bold]-q[/], [bold]--quiet[/]         only the warnings and the errors
-  [bold]-v[/], [bold]--verbose[/]       also the progress
-  [bold]-vv[/], [bold]--debug[/]        also every game, and the output of the players
-"""
+
+GAMES = "Options of the games"
+LIMITS = "Limits of each player"
+COMMON = "Options of all the commands"
+
+
+class _Command(typer.core.TyperCommand):
+    """A command whose flags show no type, and whose -h is with -q, -v, -c.
+
+    A flag, such as --force, takes no value, so its help shows none; typer
+    would show `<bool>`.
+    """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        for param in self.params:
+            if getattr(param, "is_flag", False) and param.metavar is None:
+                param.metavar = ""
+
+    # The option is of the click bundled in typer, which is private
+    def get_help_option(self, ctx: typer.Context) -> Any:
+        option = super().get_help_option(ctx)
+        if option is not None:
+            option.metavar = ""
+            option.rich_help_panel = COMMON
+            option.help = "Show help for the specific command and exit."
+        return option
+
+    def get_params(self, ctx: typer.Context) -> list[Any]:
+        """Returns the options, -h first among those of all the commands."""
+        params = list(self.params)
+        if (option := self.get_help_option(ctx)) is None:
+            return params
+        common = [getattr(p, "rich_help_panel", None) == COMMON for p in params]
+        # Last, as click puts it, if the command has no common options
+        where = common.index(True) if True in common else len(params)
+        return [*params[:where], option, *params[where:]]
 
 
 class _Group(typer.core.TyperGroup):
-    """The top level, whose help does not list -h and --help: no Options."""
+    """The top level, whose help does not list -h and --help: no Options.
+
+    Its help ends with the options of all the commands, as each command
+    shows them.
+    """
+
+    def format_help(self, ctx: typer.Context, formatter: Any) -> None:
+        super().format_help(ctx, formatter)
+        show_common_options(ctx)
 
     # The option is of the click bundled in typer, which is private
     def get_help_option(self, ctx: typer.Context) -> Any:
@@ -113,16 +151,11 @@ class _Group(typer.core.TyperGroup):
 app = typer.Typer(
     cls=_Group,
     help=HELP,
-    epilog=EPILOG,
     rich_markup_mode="rich",
     add_completion=False,
     no_args_is_help=True,
     context_settings={"help_option_names": ["-h", "--help"]},
 )
-GAMES = "Options of the games"
-LIMITS = "Limits of each player"
-COMMON = "Options of all the commands"
-
 # The options of more than one command; only -v, -q and -c have a short name
 Verbose = Annotated[
     int,
@@ -228,6 +261,29 @@ Jobs = Annotated[
 ]
 
 
+def show_common_options(ctx: typer.Context) -> None:
+    """Prints the box of the options of all the commands, as each command does.
+
+    The options are those of `players`, which has no others; `ctx` is that of
+    the top level. The box is drawn by typer, with its private functions.
+    """
+
+    command = ctx.command.get_command(ctx, "players")
+    command_ctx = typer.Context(command, info_name="players", parent=ctx)
+    params = [
+        param
+        for param in command.get_params(command_ctx)
+        if getattr(param, "rich_help_panel", None) == COMMON
+    ]
+    typer.rich_utils._print_options_panel(
+        name=COMMON,
+        params=params,
+        ctx=command_ctx,
+        markup_mode="rich",
+        console=typer.rich_utils._get_rich_console(),
+    )
+
+
 def common_options(
     verbose: int, debug: bool, quiet: bool, configuration: Path
 ) -> CommonOptions:
@@ -256,7 +312,7 @@ def read_settings(common: CommonOptions) -> Settings:
     return settings
 
 
-@app.command("init")
+@app.command("init", cls=_Command)
 def init_command(
     deals: Annotated[
         Path | None,
@@ -341,7 +397,7 @@ def init_command(
         logger.info("Wrote the configuration in %s", path)
 
 
-@app.command("prepare-deal")
+@app.command("prepare-deal", cls=_Command)
 def prepare_deal_command(
     num_cards: Annotated[
         int,
@@ -381,7 +437,7 @@ def prepare_deal_command(
         prepare_deal(options, 1, settings.directories.deals, rounds, debug_mode)
 
 
-@app.command("qualify")
+@app.command("qualify", cls=_Command)
 def qualify_command(
     everyone: Annotated[
         bool,
@@ -435,7 +491,7 @@ def qualify_command(
         )
 
 
-@app.command("players")
+@app.command("players", cls=_Command)
 def players_command(
     verbose: Verbose = 0,
     debug: Debug = False,
@@ -449,7 +505,7 @@ def players_command(
         show_players(Qualification.load(settings.directories.deals))
 
 
-@app.command("play")
+@app.command("play", cls=_Command)
 def play_command(
     deals: Annotated[
         list[str] | None,
@@ -510,7 +566,7 @@ def play_command(
         )
 
 
-@app.command("rank")
+@app.command("rank", cls=_Command)
 def rank_command(
     bar: Annotated[
         bool,
@@ -531,7 +587,7 @@ def rank_command(
         rank(settings.directories.deals, settings.options, bar=bar)
 
 
-@app.command("help")
+@app.command("help", cls=_Command)
 def help_command(
     ctx: typer.Context,
     command: Annotated[
@@ -539,7 +595,7 @@ def help_command(
         typer.Argument(metavar="COMMAND", help="The command to explain."),
     ] = None,
 ) -> None:
-    """Shows this help (as --help)."""
+    """Shows this help."""
     group_ctx = ctx.parent
     if command is None:
         # The help of a typer command prints itself, with rich

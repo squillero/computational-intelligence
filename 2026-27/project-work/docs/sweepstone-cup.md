@@ -45,6 +45,7 @@ After the command, as in `uv run sweepstone-cup.py qualify -v`.
 
 | Option | Content |
 | --- | --- |
+| `-h`, `--help` | Shows help for the specific command, and exits. |
 | `-q`, `--quiet` | Shows only the warnings and the errors (`WARNING`). |
 | `-v`, `--verbose` | Also shows the progress (`INFO`). |
 | `-vv`, `--debug` | Also shows every game, and what the players write (`DEBUG`). |

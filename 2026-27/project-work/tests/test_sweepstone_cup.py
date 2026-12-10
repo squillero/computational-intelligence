@@ -122,10 +122,23 @@ def test_h_is_help_everywhere() -> None:
         assert run(command, "--help") == run(command, "-h") == 0
 
 
+def test_flags_show_no_type() -> None:
+    for command in COMMANDS.commands:
+        text = output(command, "--help")
+        # A flag, such as --force, takes no value
+        assert "<bool>" not in text
+        # -h is the first of the options of all the commands, and only there
+        rows = [line for line in text.splitlines() if line.startswith("│ --")]
+        panel = text.index("Options of all the commands")
+        first = text.index("│ --", panel)
+        assert text.startswith("│ --help ", first)
+        assert sum(row.startswith("│ --help ") for row in rows) == 1
+
+
 def test_help() -> None:
     top = output("--help")
-    # The commands, how to get more help, and the options of all the commands
-    for text in (*COMMANDS.commands, "COMMAND --help", "--quiet", "--debug"):
+    # The commands, and the options of all the commands, -h included
+    for text in (*COMMANDS.commands, "--help", "--quiet", "--debug"):
         assert text in top
     # The repository on GitHub
     assert "https://github.com/squillero/computational-intelligence/" in top
