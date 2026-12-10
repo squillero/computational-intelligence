@@ -234,9 +234,9 @@ def rank(deals_dir: Path, options: Options, *, bar: bool = False) -> Ranking:
     day = max(times).date() if times else date.today()
     for player in sorted(ranking.removed):
         deals = ", ".join(sorted(ranking.forfeits[player]))
-        logger.warning("%s is removed: it forfeited on deals %s", player, deals)
+        logger.info("%s is removed: it forfeited on deals %s", player, deals)
     if ranking.void_deals:
-        logger.warning(
+        logger.info(
             "Deals removed from the pool: %s", ", ".join(sorted(ranking.void_deals))
         )
     show_ranking(ranking, qualification, day, bar=bar)

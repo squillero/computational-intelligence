@@ -323,9 +323,12 @@ def test_rank_warns_of_the_removed_players_and_deals(
         write_match(deals, deal, (BETA, GAMMA), (3, 1))
     write_match(deals, "000", (ALPHA, GAMMA), (3, 1))
     write_match(deals, "001", (ALPHA, GAMMA), (0, 1), forfeited=(ALPHA,))
-    with caplog.at_level(logging.WARNING, logger="sweepstone"):
+    with caplog.at_level(logging.INFO, logger="sweepstone"):
         ranking = rank(deals, Options())
-    assert "Deals removed from the pool: 001" in caplog.text
+    # The outcome of the rules, not a problem: no warning
+    [record] = [r for r in caplog.records if "removed from the pool" in r.message]
+    assert record.levelno == logging.INFO
+    assert record.message == "Deals removed from the pool: 001"
     assert ranking.void_deals == {"001"}
 
 
