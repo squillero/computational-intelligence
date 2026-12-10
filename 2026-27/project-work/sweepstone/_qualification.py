@@ -219,7 +219,7 @@ def find_submissions(
     paths = []
     for path in sorted(directory.glob(f"*/{PLAYER_FILE}")):
         if _is_ignored(path.parent):
-            logger.info("Ignoring %s: its name starts with '_'", path.parent)
+            logger.info("Ignoring %s: name starting with '_'", path.parent)
         else:
             paths.append(path)
     with Slots(jobs) as slots:

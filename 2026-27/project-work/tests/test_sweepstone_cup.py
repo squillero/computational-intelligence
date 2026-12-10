@@ -948,7 +948,7 @@ def test_qualify_ignores_the_directories_starting_with_underscore(
         assert run("qualify", "-v") == 0
     for handle in ("_draft", "_broken"):
         directory = Path("submissions", handle)
-        assert f"Ignoring {directory}: its name starts with '_'" in caplog.text
+        assert f"Ignoring {directory}: name starting with '_'" in caplog.text
     qualification = Qualification.load(tmp_path / "deals")
     assert set(qualification.signatures) == {"squillero", "alpha"}
     assert qualification.players == {GREEDOR_NAME: ["squillero"], SMALLEST: ["alpha"]}
