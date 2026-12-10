@@ -344,28 +344,57 @@ def test_rank_shows_the_points_of_a_player_on_each_deal(
     write_match(deals, "000", (ALPHA, GAMMA), (3, 1))
     # Alpha forfeits on 001, which is removed from the pool
     write_match(deals, "001", (ALPHA, GAMMA), (0, 1), forfeited=(ALPHA,))
+
+    def cells(text: str) -> list[list[str]]:
+        rows = [line for line in text.splitlines() if line.startswith("│")]
+        return [[cell.strip() for cell in row.split("│")[1:-1]] for row in rows]
+
     # By its id: Beta is the second NAME
-    ranking = rank(deals, Options(), player="2")
+    ranking = rank(deals, Options(), players=["2"])
     text = capsys.readouterr().out
     assert f"{BETA} in the Sweepstone Competition on" in text
-    assert headings(text) == ["Deal", "Games", "Points", "Notes"]
-    rows = [line for line in text.splitlines() if line.startswith("│")]
-    cells = [[cell.strip() for cell in row.split("│")[1:-1]] for row in rows]
-    # Two games against each other player on each deal, 1 + 1 against
-    # Alpha and 3 + 3 against Gamma; none on 001, which doesn't count
-    assert cells == [
-        ["0", "4", "8", ""],
-        ["1", "0", "0", "removed from the pool"],
-        ["Total", "4", "8", ""],
+    assert headings(text) == ["Deal", "Games", "Points", "Opponents"]
+    # Two games against each other player on each deal: 1 + 1 against
+    # Alpha's 3 + 3, and 3 + 3 against Gamma's 1 + 1; none on 001
+    assert cells(text) == [
+        ["0", "4", "8", "8"],
+        ["1", "0", "0", "0"],
+        ["Total", "4", "8", "8"],
     ]
+    assert "Removed from the pool: deals 1" in text
     assert ranking.points[BETA] == 8
+    # Against one opponent only
+    rank(deals, Options(), players=[BETA, GAMMA])
+    text = capsys.readouterr().out
+    assert f"{BETA} against {GAMMA} in the Sweepstone Competition on" in text
+    # The points of the opponent under its NAME
+    assert headings(text) == ["Deal", "Games", "Points", GAMMA]
+    assert cells(text) == [
+        ["0", "2", "6", "2"],
+        ["1", "0", "0", "0"],
+        ["Total", "2", "6", "2"],
+    ]
     # A player removed: none of its games count
     write_match(deals, "000", (ALPHA, GAMMA), (0, 1), forfeited=(ALPHA,))
-    rank(deals, Options(), player=ALPHA)
+    rank(deals, Options(), players=[ALPHA])
     assert f"{ALPHA} is removed: it forfeited on deals 0, 1" in capsys.readouterr().out
-    # Only competitors
-    with pytest.raises(ValueError, match="Not a valid id, player name, or submission"):
-        rank(deals, Options(), player="Nobody")
+
+
+@pytest.mark.parametrize(
+    ("players", "error"),
+    [
+        (["Nobody"], "Not a valid id, player name, or submission: 'Nobody'"),
+        ([ALPHA, "1"], "given twice: a player never plays against itself"),
+        ([ALPHA, BETA, GAMMA], "3 players given"),
+    ],
+)
+def test_rank_shows_one_or_two_competitors(
+    deals: Path, players: list[str], error: str
+) -> None:
+    qualify(deals, [ALPHA, BETA, GAMMA])
+    write_match(deals, "000", (ALPHA, BETA), (3, 1))
+    with pytest.raises(ValueError, match=error):
+        rank(deals, Options(), players=players)
 
 
 def test_rank_only_on_some_deals(

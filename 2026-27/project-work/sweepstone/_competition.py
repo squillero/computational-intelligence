@@ -191,7 +191,7 @@ def rank(
     *,
     bar: bool = False,
     deals: Iterable[str] = (),
-    player: str | None = None,
+    players: Iterable[str] = (),
 ) -> Ranking:
     """Reads the results of the competitors, and ranks them.
 
@@ -206,9 +206,10 @@ def rank(
     games on those deals count, the forfeits too, as if the pool were only
     those deals.
 
-    With `player`, a competitor, by NAME, id, or submission (see
-    `Qualification.player_name`), it prints its points on each deal
-    instead, by the same rules (see `show_deals_of`).
+    With `players`, one or two competitors, by NAME, id, or submission (see
+    `Qualification.player_name`), it prints instead the points of the first
+    on each deal, against all the others, or against the second, by the
+    same rules (see `show_deals_of`).
 
     Raises
     ------
@@ -216,22 +217,13 @@ def rank(
         If no match between the competitors has been played yet.
     ValueError
         If there are no competitors, a deal is not one of the pool, or
-        `player` is not a competitor.
+        `players` are not one or two competitors.
     """
 
     qualification = Qualification.load(deals_dir)
+    shown = _shown_players(qualification, players)
     # The others, the qualifier included, are as if never submitted
     players = set(qualification.competitors)
-    name = None
-    if player is not None:
-        name = qualification.player_name(player)
-        if name not in qualification.players:
-            raise ValueError(invalid_player(player))
-        if name not in players:
-            raise ValueError(
-                f"Not a competitor: {player!r}; use a competitor, as the command "
-                "info lists them"
-            )
     # Found by the signatures of their code, shown by their NAMEs
     signatures = qualification.player_signatures()
     results = read_results(
@@ -280,16 +272,44 @@ def rank(
         logger.info(
             "Deals removed from the pool: %s", ", ".join(sorted(ranking.void_deals))
         )
-    if name is None:
+    if not shown:
         show_ranking(ranking, qualification, day, bar=bar, deals=chosen)
     else:
         deal_names = [deal.name for deal in deal_dirs]
-        show_deals_of(name, ranking, games, deal_names, day, bar=bar, chosen=chosen)
+        show_deals_of(shown, ranking, games, deal_names, day, bar=bar, chosen=chosen)
     return ranking
 
 
+def _shown_players(
+    qualification: Qualification, players: Iterable[str]
+) -> tuple[str, ...]:
+    """Returns the NAMEs of `players`, one or two competitors, in order."""
+
+    shown = list()
+    for player in players:
+        name = qualification.player_name(player)
+        if name not in qualification.players:
+            raise ValueError(invalid_player(player))
+        if name not in qualification.competitors:
+            raise ValueError(
+                f"Not a competitor: {player!r}; use a competitor, as the command "
+                "info lists them"
+            )
+        if name in shown:
+            raise ValueError(
+                f"{player!r} is {name}, given twice: a player never plays against "
+                "itself"
+            )
+        shown.append(name)
+    if len(shown) > 2:
+        raise ValueError(
+            f"{len(shown)} players given, but a match has two: give at most two"
+        )
+    return tuple(shown)
+
+
 def show_deals_of(
-    player: str,
+    shown: tuple[str, ...],
     ranking: Ranking,
     games: Iterable[GameResult],
     deals: list[str],
@@ -298,37 +318,53 @@ def show_deals_of(
     bar: bool = False,
     chosen: Iterable[str] | None = None,
 ) -> None:
-    """Prints the points of `player` on each of `deals`, and their total.
+    """Prints the points of a player on each of `deals`, and their total.
+
+    `shown` is the player, alone or with an opponent. Alone, the table has
+    its points and those of all its opponents, against it; with an
+    opponent, only their games, with the points of each, those of the
+    opponent under its NAME.
 
     Only the games that count in `ranking` count (see `compute_ranking`):
     none on a deal removed from the pool, none against a player removed,
-    and none at all if `player` is removed, as notes say. With `bar`, also
-    a bar in the color of the player, the longest filling the width of the
-    terminal. With `chosen`, the deals the ranking is restricted to, a note
-    under the table lists them.
+    and none at all if the player is removed, as the notes under the table
+    say. With `bar`, also a bar in the color of the player, the longest
+    filling the width of the terminal. With `chosen`, the deals the
+    ranking is restricted to, a note lists them.
     """
 
+    player, *opponent = shown
     points = dict.fromkeys(deals, 0)
+    others = dict.fromkeys(deals, 0)
     counted = dict.fromkeys(deals, 0)
-    played = dict.fromkeys(deals, 0)
+    played = set()
     for game in games:
-        if player not in game.players:
+        if not set(shown).issubset(game.players):
             continue
-        played[game.deal] += 1
+        played.add(game.deal)
         if game.deal in ranking.void_deals or ranking.removed.intersection(
             game.players
         ):
             continue
+        side = game.players.index(player)
         counted[game.deal] += 1
-        points[game.deal] += game.scores[game.players.index(player)]
+        points[game.deal] += game.scores[side]
+        others[game.deal] += game.scores[1 - side]
 
     title = f"{player} in the {_title(day)}"
+    if opponent:
+        title = f"{player} against {opponent[0]} in the {_title(day)}"
     notes = list()
     if chosen is not None:
-        notes.append(f"Only on deals {', '.join(deal_number(d) for d in chosen)}")
-    if player in ranking.removed:
-        forfeits = ", ".join(deal_number(d) for d in sorted(ranking.forfeits[player]))
-        notes.append(f"{player} is removed: it forfeited on deals {forfeits}")
+        notes.append(f"Only on deals {_numbers(chosen)}")
+    for name in shown:
+        if name in ranking.removed:
+            forfeits = _numbers(sorted(ranking.forfeits[name]))
+            notes.append(f"{name} is removed: it forfeited on deals {forfeits}")
+    if void := [d for d in deals if d in ranking.void_deals]:
+        notes.append(f"Removed from the pool: deals {_numbers(void)}")
+    if missing := [d for d in deals if d not in played]:
+        notes.append(f"Not played yet: deals {_numbers(missing)}")
     table = Table(
         title=title,
         caption="\n".join(notes) or None,
@@ -337,28 +373,29 @@ def show_deals_of(
         expand=bar,
         min_width=len(title),
     )
-    total = ranking.points.get(player, 0)
+    # Numbers with a comma every three digits, such as 12,345
     table.add_column("Deal", "Total", justify="right")
     table.add_column("Games", f"{sum(counted.values()):,}", justify="right")
-    # Numbers with a comma every three digits, such as 12,345
-    table.add_column("Points", f"{total:,}", justify="right")
-    table.add_column("Notes")
+    table.add_column("Points", f"{sum(points.values()):,}", justify="right")
+    # The NAME of the opponent, if only one, as text, not markup
+    heading = Text(opponent[0]) if opponent else "Opponents"
+    table.add_column(heading, f"{sum(others.values()):,}", justify="right")
     if bar:
         table.add_column("", ratio=1)
     top = max([*points.values(), 0])
     color = player_color(player)
     for deal in deals:
-        if deal in ranking.void_deals:
-            note = "removed from the pool"
-        elif not played[deal]:
-            note = "not played yet"
-        else:
-            note = ""
-        row = [deal_number(deal), f"{counted[deal]:,}", f"{points[deal]:,}", note]
+        row = [deal_number(deal), f"{counted[deal]:,}", f"{points[deal]:,}"]
+        row.append(f"{others[deal]:,}")
         if bar:
             row.append(_Bar(max(points[deal], 0) / top if top else 0, color))
         table.add_row(*row)
     Console().print(table)
+
+
+def _numbers(deals: Iterable[str]) -> str:
+    """Returns the numbers of `deals`, such as `1, 3, 5`, for the notes."""
+    return ", ".join(deal_number(deal) for deal in deals)
 
 
 def _title(day: date) -> str:

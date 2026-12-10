@@ -625,13 +625,13 @@ def rank_command(
             help="Restrict the ranking to the games on deal D; give it more than once, or D,E,..., for more deals.",
         ),
     ] = None,
-    player: Annotated[
-        str | None,
+    players: Annotated[
+        list[str] | None,
         typer.Option(
             "--player",
             metavar="PLAYER",
             show_default=False,
-            help="Show the points of the competitor PLAYER on each deal, not the ranking.",
+            help="Show the points of the competitor PLAYER on each deal, and its opponents', not the ranking; give it twice for those of the first against the second.",
         ),
     ] = None,
     verbose: Verbose = 0,
@@ -648,7 +648,7 @@ def rank_command(
             settings.options,
             bar=bar,
             deals=deals or (),
-            player=player,
+            players=players or (),
         )
 
 
