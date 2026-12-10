@@ -93,8 +93,8 @@ class CommonOptions:
 HELP = "Runs the Sweepstone competition (see https://github.com/squillero/computational-intelligence/)"
 
 
+OPTIONS = typer.rich_utils.OPTIONS_PANEL_TITLE
 GAMES = "Options of the games"
-LIMITS = "Limits of each player"
 COMMON = "Options of all the commands"
 
 
@@ -102,7 +102,8 @@ class _Command(typer.core.TyperCommand):
     """A command whose flags show no type, and whose -h is with -q, -v, -c.
 
     A flag, such as --force, takes no value, so its help shows none; typer
-    would show `<bool>`.
+    would show `<bool>`. The options of all the commands come first in the
+    help, then those of the command, then the others.
     """
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
@@ -110,6 +111,20 @@ class _Command(typer.core.TyperCommand):
         for param in self.params:
             if getattr(param, "is_flag", False) and param.metavar is None:
                 param.metavar = ""
+            # In a box of its own, as the others, and not first, as typer does
+            if isinstance(param, typer.core.TyperOption):
+                param.rich_help_panel = param.rich_help_panel or OPTIONS
+
+    def format_help(self, ctx: typer.Context, formatter: Any) -> None:
+        """Prints the help, with the boxes in the order of `get_params`."""
+        # typer prints the box of OPTIONS_PANEL_TITLE before all the others:
+        # with a title no option has, that box is empty, and not printed
+        title = typer.rich_utils.OPTIONS_PANEL_TITLE
+        typer.rich_utils.OPTIONS_PANEL_TITLE = f"{title} without a box"
+        try:
+            super().format_help(ctx, formatter)
+        finally:
+            typer.rich_utils.OPTIONS_PANEL_TITLE = title
 
     # The option is of the click bundled in typer, which is private
     def get_help_option(self, ctx: typer.Context) -> Any:
@@ -121,14 +136,14 @@ class _Command(typer.core.TyperCommand):
         return option
 
     def get_params(self, ctx: typer.Context) -> list[Any]:
-        """Returns the options, -h first among those of all the commands."""
-        params = list(self.params)
-        if (option := self.get_help_option(ctx)) is None:
-            return params
-        common = [getattr(p, "rich_help_panel", None) == COMMON for p in params]
-        # Last, as click puts it, if the command has no common options
-        where = common.index(True) if True in common else len(params)
-        return [*params[:where], option, *params[where:]]
+        """Returns the options of all the commands first, -h first among them."""
+        common = [
+            p for p in self.params if getattr(p, "rich_help_panel", None) == COMMON
+        ]
+        others = [p for p in self.params if p not in common]
+        if (option := self.get_help_option(ctx)) is not None:
+            common.insert(0, option)
+        return [*common, *others]
 
 
 class _Group(typer.core.TyperGroup):
@@ -221,36 +236,31 @@ MaxTimeLoad = Annotated[
     float | None,
     typer.Option(
         metavar="SECONDS",
-        rich_help_panel=LIMITS,
-        help="The time to load a player, __init__ included.",
+        help="Limit the time to load a player, __init__ included.",
     ),
 ]
 MaxTimeGameStart = Annotated[
     float | None,
     typer.Option(
-        metavar="SECONDS", rich_help_panel=LIMITS, help="The time of game_start."
+        metavar="SECONDS", help="Limit the time of game_start of each player."
     ),
 ]
 MaxTimePlay = Annotated[
     float | None,
-    typer.Option(
-        metavar="SECONDS", rich_help_panel=LIMITS, help="The time of each move."
-    ),
+    typer.Option(metavar="SECONDS", help="Limit the time of each move of a player."),
 ]
 MaxMemory = Annotated[
     str | None,
     typer.Option(
         metavar="GIB",
-        rich_help_panel=LIMITS,
-        help="The memory of each player, or none for no limit.",
+        help="Limit the memory of each player, or none for no limit.",
     ),
 ]
 MaxCpu = Annotated[
     str | None,
     typer.Option(
         metavar="N",
-        rich_help_panel=LIMITS,
-        help="The CPUs of each player, or none for no limit.",
+        help="Limit the CPUs of each player, or none for no limit.",
     ),
 ]
 Jobs = Annotated[

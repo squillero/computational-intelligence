@@ -66,11 +66,11 @@ Writes the configuration, if it does not exist yet; each option sets a key of it
 | `--seed N` | `seed` | The seed of the random deals (default: a random number, drawn at each `init` and then kept in the configuration). |
 | `--default-rounds R` | `default_rounds` | The rounds of the deals prepared without `--rounds` (default: 1). |
 | `--debug-mode`, `--no-debug-mode` | `debug` | Whether the players see the hidden cards (default: `--no-debug-mode`). |
-| `--max-time-load SECONDS` | `load` in `time` in `limits` | The time to load a player, `__init__` included (default: 30.0). |
-| `--max-time-game-start SECONDS` | `game_start` in `time` in `limits` | The time of `game_start` (default: 10.0). |
-| `--max-time-play SECONDS` | `play` in `time` in `limits` | The time of each move (default: 2.0). |
-| `--max-memory GIB` | `memory` in `limits` | The memory of each player (default: 8.0). |
-| `--max-cpu N` | `cpu` in `limits` | The CPUs of each player (default: 1). |
+| `--max-time-load SECONDS` | `load` in `time` in `limits` | Limits the time to load a player, `__init__` included (default: 30.0). |
+| `--max-time-game-start SECONDS` | `game_start` in `time` in `limits` | Limits the time of `game_start` of each player (default: 10.0). |
+| `--max-time-play SECONDS` | `play` in `time` in `limits` | Limits the time of each move of a player (default: 2.0). |
+| `--max-memory GIB` | `memory` in `limits` | Limits the memory of each player (default: 8.0). |
+| `--max-cpu N` | `cpu` in `limits` | Limits the CPUs of each player (default: 1). |
 
 ### `prepare-deal`
 
@@ -91,13 +91,13 @@ Plays each submission against the player to beat, one round on each of the first
 | Option | Content |
 | --- | --- |
 | `--no-qualifier` | Lets all the submissions that can be loaded run, whatever their score, the player to beat included, which also plays the qualification against itself. |
-| `--max-time-load SECONDS` | The time to load a player, `__init__` included. |
-| `--max-time-game-start SECONDS` | The time of `game_start`. |
-| `--max-time-play SECONDS` | The time of each move. |
-| `--max-memory GIB` | The memory of each player. |
-| `--max-cpu N` | The CPUs of each player. |
 | `--force-qualify PLAYER` | Lets `PLAYER`, by id, `NAME`, or submission, as `info` lists them, run in the competition, whatever its score; give it once for each player. |
 | `--force-disqualify PLAYER` | Keeps `PLAYER`, by id, `NAME`, or submission, out of the competition, whatever its score; give it once for each player. |
+| `--max-time-load SECONDS` | Limits the time to load a player, `__init__` included. |
+| `--max-time-game-start SECONDS` | Limits the time of `game_start` of each player. |
+| `--max-time-play SECONDS` | Limits the time of each move of a player. |
+| `--max-memory GIB` | Limits the memory of each player. |
+| `--max-cpu N` | Limits the CPUs of each player. |
 | `--jobs N` | The matches run in parallel (default: as many as the CPUs allow). |
 
 ### `info`
@@ -117,11 +117,11 @@ Plays all the matches between the competitors, on all the deals, or only those c
 | `--deal D` | Restricts the matches to those on deal `D`, such as `007` or `7`; give it once for each deal (default: all the deals). |
 | `--player PLAYER` | Restricts the matches to those of the competitor `PLAYER`, by id, `NAME`, or submission, as `info` lists them (a `NAME` wins over an id, and an id over a submission), against all the others; given twice, only the match between the two (default: all the competitors). |
 | `--force` | Plays the matches even if already played, from the first round: those chosen with `--deal` and `--player`, or all of them. |
-| `--max-time-load SECONDS` | The time to load a player, `__init__` included. |
-| `--max-time-game-start SECONDS` | The time of `game_start`. |
-| `--max-time-play SECONDS` | The time of each move. |
-| `--max-memory GIB` | The memory of each player. |
-| `--max-cpu N` | The CPUs of each player. |
+| `--max-time-load SECONDS` | Limits the time to load a player, `__init__` included. |
+| `--max-time-game-start SECONDS` | Limits the time of `game_start` of each player. |
+| `--max-time-play SECONDS` | Limits the time of each move of a player. |
+| `--max-memory GIB` | Limits the memory of each player. |
+| `--max-cpu N` | Limits the CPUs of each player. |
 | `--jobs N` | The matches run in parallel (default: as many as the CPUs allow). |
 
 ### `rank`
