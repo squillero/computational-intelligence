@@ -51,7 +51,7 @@ class Player(sweepstone.Player):
 
     NAME = "Bartleby the Scrivener"
     AUTHOR = "Prompton Tron"
-    POLITO_ID = "d3584"
+    POLITO_ID = "d0000"
 
     CPU_BUDGET = 1.5
     CHECK_EVERY = 64

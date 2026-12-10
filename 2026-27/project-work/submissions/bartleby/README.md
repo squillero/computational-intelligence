@@ -1,6 +1,6 @@
 # Bartleby the Scrivener
 
-- **Author:** Prompton Tron
+- **Author:** Prompton Tron and Recursive Copier
 - **Date:** 2026-12-09
 
 ## Strategy
