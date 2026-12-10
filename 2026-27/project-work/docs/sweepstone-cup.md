@@ -101,7 +101,7 @@ Plays each submission against the player to beat, one round on each of the first
 
 ### `players`
 
-Lists the players of `deals/submissions.json`, written by `qualify`: the id of each, a number, then its `NAME`, its submissions, and whether it is **qualified** for the competition, or **not qualified**; the player to beat is the **qualifier**, unless it runs, with `--all`: then it is **qualified**, and its `NAME` is followed by *(qualifier)*. The submissions that can't be loaded, **not qualified**, come last, with the `NAME` written in their code, if it can be read, or *Unknown soldier*. `play --player` takes a player by its id, its `NAME`, or one of its submissions. The ids are 1, 2, … in the order of the `NAME`s, so they change only when `qualify` finds other players; the submissions that can't be loaded have none. It takes only the options of all the commands.
+Lists the players of `deals/submissions.json`, written by `qualify`: the id of each, a number, then its `NAME`, its submissions, and whether it is **qualified** for the competition, or **not qualified**; the player to beat is the **qualifier**, unless it runs, with `--all`: then it is **qualified**, and its `NAME` is followed by a yellow `*`, explained under the table. The submissions that can't be loaded, **not qualified**, come last, with the `NAME` written in their code, if it can be read, or *Unknown soldier*. `play --player` takes a player by its id, its `NAME`, or one of its submissions. The ids are 1, 2, … in the order of the `NAME`s, so they change only when `qualify` finds other players; the submissions that can't be loaded have none. It takes only the options of all the commands.
 
 ### `play`
 

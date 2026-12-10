@@ -378,6 +378,14 @@ def test_players_are_listed(deals: Path, capsys: pytest.CaptureFixture[str]) -> 
         # Or unknown
         ["", UNKNOWN_NAME, "epsilon", "not qualified"],
     ]
+    # The qualifier that competes is marked, and the mark explained
+    assert "the qualifier" not in capsys.readouterr().out
+    qualification = Qualification.load(deals)
+    qualification.competitors.append("[Greedor]")
+    show_players(qualification)
+    text = capsys.readouterr().out
+    assert "│  3 │ [Greedor]* " in text
+    assert "* the qualifier" in text
 
 
 # Playing some matches again

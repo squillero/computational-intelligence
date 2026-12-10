@@ -49,6 +49,8 @@ MAX_FORFEITS = 2
 SUBMISSIONS_FILE = "submissions.json"
 # The NAME shown for a submission whose player has none that can be read
 UNKNOWN_NAME = "Unknown soldier"
+# After the NAME of the qualifier, when it competes, in `players`
+QUALIFIER_MARK = Text("*", style="bold bright_yellow")
 
 
 @dataclass
@@ -592,6 +594,8 @@ def show_players(qualification: Qualification) -> None:
     """Prints the players, by NAME, with their ids, submissions, and who qualified.
 
     The id of a player, a number, stands for its NAME in `play --player`.
+    The qualifier, when it competes, is marked with `QUALIFIER_MARK`, which
+    a note under the table explains.
 
     The submissions that can't be loaded, and so are no player, come last,
     by the name of their directory, with the NAME in their code, read
@@ -612,11 +616,12 @@ def show_players(qualification: Qualification) -> None:
             outcome = "qualifier"
         else:
             outcome = "[red]not qualified[/red]"
-        # The qualifier that competes, as qualify shows it
-        competes = name == qualifier and name in qualification.competitors
-        shown = f"{name} (qualifier)" if competes else name
         # As text, not markup: a NAME may hold brackets
-        table.add_row(id_, Text(shown), Text(", ".join(submissions)), outcome)
+        shown = Text(name)
+        if name == qualifier and name in qualification.competitors:
+            shown.append_text(QUALIFIER_MARK)
+            table.caption = Text.assemble(QUALIFIER_MARK, " the qualifier")
+        table.add_row(id_, shown, Text(", ".join(submissions)), outcome)
     for submission in sorted(qualification.rejected):
         path = Path(qualification.submissions) / submission / PLAYER_FILE
         name = declared_name(path) or UNKNOWN_NAME
