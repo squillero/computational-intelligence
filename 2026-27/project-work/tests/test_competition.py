@@ -595,7 +595,15 @@ def test_a_player_is_shown_with_its_games(
     # The opponent's forfeits are shown too, as such
     show_player(deals, Qualification.load(deals), BETA)
     text = capsys.readouterr().out
-    assert headings(text)[-1] == "Notes"
+    assert headings(text) == [
+        "Deal",
+        "Opponent",
+        "Round",
+        "First",
+        "Score",
+        "Opponent",
+        "Notes",
+    ]
     [row] = [line for line in text.splitlines() if why in line][:1]
     # The opponent forfeited: its score is not available
     assert [cell.strip() for cell in row.split("│")[5:]] == [

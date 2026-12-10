@@ -154,9 +154,17 @@ def show_player(deals_dir: Path, qualification: Qualification, player: str) -> N
     games, points, forfeits, times = 0, 0, set(), MoveTimes()
     title = f"The games of {name}"
     table = Table(title=title, min_width=len(title))
-    for column in ("Deal", "Opponent", "Round", "First", "Score", "Opponent's"):
-        right = column in ("Round", "Score", "Opponent's")
-        table.add_column(column, justify="right" if right else "left")
+    # The opponent, and its score after that of the player, under the same name
+    columns = (
+        ("Deal", "left"),
+        ("Opponent", "left"),
+        ("Round", "right"),
+        ("First", "left"),
+        ("Score", "right"),
+        ("Opponent", "right"),
+    )
+    for column, justify in columns:
+        table.add_column(column, justify=justify)
     table.add_column("Notes")
     matches = read_matches_of(deals_dir, name, qualification.player_signatures())
     for match in matches:
@@ -171,7 +179,7 @@ def show_player(deals_dir: Path, qualification: Qualification, player: str) -> N
             reasons = game.get("reasons", dict())
             notes = Text()
             # The score of a side that forfeited is not available: na
-            score, other_score = Text(f"{mine:,}", style=style), f"{theirs:,}"
+            score, other_score = Text(f"{mine:,}", style=style), Text(f"{theirs:,}")
             if name in game["forfeited"]:
                 why = reasons.get(name) or "no reason saved"
                 forfeits.add(match["deal"])
@@ -179,7 +187,8 @@ def show_player(deals_dir: Path, qualification: Qualification, player: str) -> N
                 notes.append(f"Forfeited: {why}", style="red")
             if other in game["forfeited"]:
                 why = reasons.get(other) or "no reason saved"
-                other_score = "na"
+                # Dim, as the note that says why
+                other_score = Text("na", style="dim")
                 if notes:
                     notes.append("; ")
                 notes.append(f"Opponent forfeited: {why}", style="dim")
