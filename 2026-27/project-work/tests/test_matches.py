@@ -121,3 +121,19 @@ def test_forfeits_are_saved_with_their_reasons(deals: Path) -> None:
     [match] = json.loads((deals / "000" / RESULTS_FILE).read_text())["matches"]
     assert [game["reasons"] for game in match["games"]] == [[reason, None]] * 2
     assert [game["forfeited"] for game in match["games"]] == [[0]] * 2
+
+
+@pytest.mark.parametrize(
+    ("pair", "signatures"),
+    [
+        (("Alpha", "Alpha"), {"Alpha": "a"}),
+        # The same code, under another NAME
+        (("Alpha", "Beta"), {"Alpha": "a", "Beta": "a"}),
+    ],
+)
+def test_a_player_never_plays_against_itself(
+    tmp_path: Path, pair: tuple[str, str], signatures: dict[str, str]
+) -> None:
+    with pytest.raises(ValueError, match="never plays against itself"):
+        play_matches([pair], [tmp_path], {}, Options(), 1, signatures)
+    assert not list(tmp_path.iterdir())

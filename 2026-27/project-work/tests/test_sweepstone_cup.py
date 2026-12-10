@@ -721,18 +721,18 @@ def test_whole_competition(tmp_path: Path) -> None:
     assert saved_match(deals / "000", greedor, idle) is not None
 
     # With --no-qualifier, all the loadable players run, Greedor included; the
-    # qualifying matches already played are not played again, and only
-    # Greedor against itself is new
+    # qualifying matches already played are not played again, and Greedor
+    # never plays against itself
     assert run("qualify", "--no-qualifier") == 0
     assert saved_match(deals / "000", greedor, smallest) == qualifying
-    assert saved_match(deals / "000", greedor, greedor) is not None
+    assert saved_match(deals / "000", greedor, greedor) is None
     qualification = Qualification.load(deals)
     assert qualification.competitors == [GREEDOR_NAME, IDLE, SMALLEST]
     assert qualification.excluded == {}
     assert set(qualification.rejected) == {"delta"}
     assert qualification.submissions_of(SMALLEST) == ["alpha", "alpha2"]
-    # Greedor played against itself, and the two scores are in the totals
-    assert set(qualification.qualification) == {GREEDOR_NAME, IDLE, SMALLEST}
+    # Greedor has no totals: it played against nobody
+    assert set(qualification.qualification) == {IDLE, SMALLEST}
     # The previous list of competitors is kept, renamed with the date and time
     [old_list] = deals.glob("submissions-*.json")
     assert json.loads(old_list.read_text())["competitors"] == []

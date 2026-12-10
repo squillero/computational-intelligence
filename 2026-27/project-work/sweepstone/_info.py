@@ -78,7 +78,7 @@ def _players_table(qualification: Qualification, title: str, scores: bool) -> Ta
         row = [id_, _name(name, qualification)]
         row.append(Text(", ".join(qualification.players[name])))
         if scores:
-            # None for the qualifier, unless it played against itself
+            # None for the qualifier, which never plays against itself
             totals = qualification.qualification.get(name)
             row += [f"{total:,}" for total in totals] if totals else ["", ""]
         table.add_row(*row, _qualified(name, qualification))

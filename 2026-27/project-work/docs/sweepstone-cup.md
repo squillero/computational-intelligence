@@ -90,7 +90,7 @@ Plays each submission against the player to beat, one round on each of the first
 
 | Option | Content |
 | --- | --- |
-| `--no-qualifier` | Lets all the submissions that can be loaded run, whatever their score, the player to beat included, which also plays the qualification against itself. |
+| `--no-qualifier` | Lets all the submissions that can be loaded run, whatever their score, the player to beat included, which has no score: a player never plays against itself. |
 | `--force-qualify PLAYER` | Lets `PLAYER`, by id, `NAME`, or submission, as `info` lists them, run in the competition, whatever its score; give it once for each player. |
 | `--force-disqualify PLAYER` | Keeps `PLAYER`, by id, `NAME`, or submission, out of the competition, whatever its score; give it once for each player. |
 | `--max-time-load SECONDS` | Limits the time to load a player, `__init__` included. |

@@ -348,9 +348,22 @@ def play_matches(
 
     Returns the results of all the matches, those already saved included,
     with only the games of their first `rounds`, by the NAMEs of the players.
+
+    Raises
+    ------
+    ValueError
+        If a player would play against itself: the same NAME, or the same
+        code, on both sides.
     """
 
     pairs = [tuple(sorted(pair)) for pair in pairs]
+    for first, second in pairs:
+        # Never against itself, even under another NAME
+        if first == second or signatures[first] == signatures[second]:
+            raise ValueError(
+                f"{first} and {second} are the same player: a player never "
+                "plays against itself"
+            )
     matches = list()
     for deal_dir in deal_dirs:
         deal_options = load_deal(deal_dir, options)

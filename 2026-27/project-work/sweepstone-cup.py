@@ -458,8 +458,7 @@ def qualify_command(
             "--no-qualifier",
             help=(
                 "Let all the submissions that can be loaded run, whatever their "
-                "score, the player to beat included, which also plays against "
-                "itself."
+                "score, the player to beat included."
             ),
         ),
     ] = False,

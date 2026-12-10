@@ -77,8 +77,7 @@ class Qualification:
     # Why each submission that is not a player isn't
     rejected: dict[str, str]
     # The total score of each player that played, over all the games of
-    # the qualification, and the qualifier's in the same games; with
-    # `everyone`, the qualifier plays too, against itself
+    # the qualification, and the qualifier's in the same games
     qualification: dict[str, tuple[int, int]]
 
     @classmethod
@@ -355,7 +354,11 @@ def qualify(
     qualifier's. As in the competition, a player that forfeits on two deals
     is out: it plays all its games, but it can't take part, whatever its
     score. With `everyone`, all the players that can be loaded take
-    part, the qualifier included, which then also plays against itself.
+    part, the qualifier included, which has no score: a player never plays
+    against itself.
+    The players in `force_qualify` take part, and those in
+    `force_disqualify` don't, whatever their scores: by NAME, id, or
+    submission (see `forced_players`), checked before any game is played.
     It writes `submissions.json`, in the directory of the deals, with the
     players and their submissions, the signature of each submission, and
     the competitors, for `play` and `rank`, and returns it, to print (see
@@ -438,13 +441,6 @@ def qualify(
     back_up_qualification(deals_dir)
     # One round on each deal
     pairs = [(name, qualifier) for name in teams]
-    if everyone:
-        # The qualifier competes too, so it plays against itself: a copy of
-        # it, under another NAME, to tell its two sides apart in the totals
-        copy = f"{qualifier} (copy)"
-        paths[copy] = qualifier_path
-        by_name[copy] = by_name[qualifier]
-        pairs.append((copy, qualifier))
     results = Results()
     # The deals each player forfeited on: all its games are played anyway
     forfeits: dict[str, set[str]] = defaultdict(set)
@@ -452,16 +448,12 @@ def qualify(
         pairs, deal_dirs, paths, options, jobs, signatures=by_name, rounds=1
     ):
         results.add(result)
-        # The other player: the qualifier's copy, in the match against it
-        [name] = set(result["players"]) - {qualifier} or {qualifier}
+        [name] = set(result["players"]) - {qualifier}
         if any(name in game["forfeited"] for game in result["games"]):
             forfeits[name].add(result["deal"])
 
     deals = [d.name for d in deal_dirs]
     scores = qualifying_totals(results.games, qualifier, deals)
-    if everyone:
-        scores[qualifier] = scores.pop(copy)
-        forfeits[qualifier] = forfeits.pop(copy, set())
     competitors = [qualifier] if everyone else list()
     excluded = dict()
     for name in sorted(teams):
