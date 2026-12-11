@@ -8,6 +8,7 @@
 import logging
 import multiprocessing
 import os
+import sys
 import threading
 from collections import defaultdict
 from dataclasses import dataclass
@@ -383,8 +384,11 @@ def _relay(reader: Connection, label: str) -> None:
 def _read(reader: Connection) -> bytes:
     """Reads what is in the pipe, waiting for it; `b""` at its end."""
     try:
+        if sys.platform == "win32":
+            # There, the output arrives as messages (see `_redirect_output`)
+            return reader.recv_bytes()
         return os.read(reader.fileno(), 2**16)
-    except OSError:
+    except (OSError, EOFError):
         return b""
 
 

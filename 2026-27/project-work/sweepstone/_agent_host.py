@@ -6,6 +6,7 @@
 """The process that hosts a player, and the messages it exchanges."""
 
 import importlib.util
+import io
 import os
 import re
 import sys
@@ -203,16 +204,48 @@ class AgentHost:
             )
 
 
+class _ConnectionWriter(io.RawIOBase):
+    """A binary stream that sends what is written through a Connection."""
+
+    def __init__(self, connection: Connection) -> None:
+        self._connection = connection
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, data) -> int:  # noqa: ANN001
+        data = bytes(data)
+        if data:
+            self._connection.send_bytes(data)
+        return len(data)
+
+
 def _redirect_output(output: Connection) -> None:
     """Sends the standard output and error of this process to `output`."""
     # On the file descriptors, not only on `sys.stdout` and `sys.stderr`, so
     # that the output of compiled code, and of the processes the player
     # starts, goes in the log too
-    for stream, number in ((sys.stdout, 1), (sys.stderr, 2)):
-        if stream is not None:
-            stream.flush()
-        os.dup2(output.fileno(), number)
-    output.close()
+    if sys.platform == "win32":
+        # There, a Connection exposes an overlapped handle, not a file
+        # descriptor: nothing can be dup2-ed on it, so the Python streams
+        # send their bytes through the Connection instead
+        for name in ("stdout", "stderr"):
+            stream = getattr(sys, name)
+            if stream is not None:
+                stream.flush()
+            setattr(
+                sys,
+                name,
+                io.TextIOWrapper(
+                    _ConnectionWriter(output), encoding="utf-8", errors="replace"
+                ),
+            )
+    else:
+        for stream, number in ((sys.stdout, 1), (sys.stderr, 2)):
+            if stream is not None:
+                stream.flush()
+            os.dup2(output.fileno(), number)
+        output.close()
     # Each line written at once, so that a process killed for its time loses
     # nothing
     for stream in (sys.stdout, sys.stderr):

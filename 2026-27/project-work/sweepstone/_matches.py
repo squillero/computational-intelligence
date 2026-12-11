@@ -281,7 +281,9 @@ class _DealResults:
             # Write and rename, so that an interruption leaves no partial file
             partial = self.path.with_suffix(".partial")
             partial.write_text(to_json(data), encoding="utf-8")
-            partial.rename(self.path)
+            # `replace`, not `rename`: on Windows, `rename` fails if the
+            # file exists
+            partial.replace(self.path)
 
 
 def _sides(pair: tuple[str, str], signatures: dict[str, str]) -> tuple[str, str]:
