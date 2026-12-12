@@ -91,7 +91,7 @@ class MatchRunner:
 
     Examples
     --------
-    >>> paths = (Path("jane-doe/player.py"), Path("john-doe/player.py"))
+    >>> paths = (Path("anarchic-ape/player.py"), Path("ascending-anvil/player.py"))
     >>> with MatchRunner(paths, options) as runner:
     ...     manager = GameManager(runner)
     ...     final_status = manager.play_game(deal, first=0)

@@ -4,7 +4,7 @@
 # Free under certain conditions; see LICENSE for details.
 
 
-import bloggs
+import forge
 from icecream import ic
 
 import sweepstone
@@ -12,12 +12,12 @@ import sweepstone
 
 class Player(sweepstone.Player):
     NAME = "Sequential Hammer"
-    AUTHOR = "Jane Doe"
-    POLITO_ID = "s123456"
+    AUTHOR = "Giovanni Squillero"
+    POLITO_ID = "d3584"
 
     def __init__(self) -> None:
         super().__init__()
-        assert bloggs.BLOGGS == 42
+        assert forge.FORGE == 42
 
     def game_start(self, status: sweepstone.Status) -> None:
         ic()

@@ -12,8 +12,8 @@ import sweepstone
 
 class Player(sweepstone.Player):
     NAME = "Chaos Monkey"
-    AUTHOR = "John Doe"
-    POLITO_ID = "s654321"
+    AUTHOR = "Giovanni Squillero"
+    POLITO_ID = "d3584"
 
     def __init__(self) -> None:
         super().__init__()

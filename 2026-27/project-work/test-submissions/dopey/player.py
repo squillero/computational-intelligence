@@ -10,8 +10,8 @@ import sweepstones  # Dopey meant `sweepstone`
 
 class Player(sweepstones.Player):
     NAME = "Dopey"
-    AUTHOR = "Cinderella"
-    POLITO_ID = "d0007"
+    AUTHOR = "Giovanni Squillero"
+    POLITO_ID = "d3584"
 
     def game_start(self, status: sweepstones.Status) -> None:
         pass

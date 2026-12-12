@@ -10,8 +10,8 @@ import sweepstone
 
 class Player(sweepstone.Player):
     NAME = "Bashful"
-    AUTHOR = "Cinderella"
-    POLITO_ID = "d0007"
+    AUTHOR = "Giovanni Squillero"
+    POLITO_ID = "d3584"
 
     def __init__(self) -> None:
         # No super().__init__(): the framework refuses the player

@@ -536,7 +536,7 @@ def test_deals_are_in_numeric_order(tmp_path: Path) -> None:
 
 # The ranking
 
-R2D2, HAL, GREEDOR = "r2d2", "hal9000", "squillero"
+R2D2, HAL, GREEDOR = "r2d2", "hal9000", "avid-accumulator"
 PLAYERS = (R2D2, HAL, GREEDOR)
 DEALS = [f"{n:02d}" for n in range(1, 11)]
 
@@ -628,7 +628,7 @@ def make_submissions(tmp_path: Path) -> Path:
     """Greedor and some test players, as submissions."""
     submissions = tmp_path / "submissions"
     for handle, source in [
-        ("squillero", PROJECT / "submissions/squillero/player.py"),
+        ("avid-accumulator", PROJECT / "submissions/avid-accumulator/player.py"),
         ("alpha", PROJECT / "tests/players/smallest.py"),
         ("beta", PROJECT / "tests/players/idle.py"),
         ("delta", PROJECT / "tests/players/no_super.py"),
@@ -689,7 +689,7 @@ def test_whole_competition(tmp_path: Path) -> None:
     assert qualification.deals == ["000", "001"]
     # The players are known by their NAMEs; alpha and alpha2 are a team
     assert qualification.players == {
-        GREEDOR_NAME: ["squillero"],
+        GREEDOR_NAME: ["avid-accumulator"],
         IDLE: ["beta"],
         SMALLEST: ["alpha", "alpha2"],
     }
@@ -709,12 +709,12 @@ def test_whole_competition(tmp_path: Path) -> None:
         "alpha2",
         "beta",
         "delta",
-        "squillero",
+        "avid-accumulator",
     }
     assert signatures["alpha"] == signatures["alpha2"] != signatures["beta"]
     # The qualifying matches are saved in the results of their deals, one
     # round each, known by the signatures of the code of their players
-    greedor, smallest, idle = (signatures[s] for s in ("squillero", "alpha", "beta"))
+    greedor, smallest, idle = (signatures[s] for s in ("avid-accumulator", "alpha", "beta"))
     assert {p.name for p in (deals / "000").iterdir()} == {"deal.json", RESULTS_FILE}
     qualifying = saved_match(deals / "000", greedor, smallest)
     assert [game["round"] for game in qualifying["games"]] == [0, 0]
@@ -774,9 +774,9 @@ def test_whole_competition(tmp_path: Path) -> None:
 
 def test_same_name_with_different_code_is_renamed(tmp_path: Path) -> None:
     submissions = tmp_path / "submissions"
-    for handle in ("squillero", "alpha", "alpha2", "alpha3"):
+    for handle in ("avid-accumulator", "alpha", "alpha2", "alpha3"):
         (submissions / handle).mkdir(parents=True)
-    shutil.copy(PROJECT / "submissions/squillero/player.py", submissions / "squillero")
+    shutil.copy(PROJECT / "submissions/avid-accumulator/player.py", submissions / "avid-accumulator")
     for handle in ("alpha", "alpha2", "alpha3"):
         shutil.copy(
             PROJECT / "tests/players/smallest.py", submissions / handle / "player.py"
@@ -803,7 +803,7 @@ def test_same_name_with_different_code_is_renamed(tmp_path: Path) -> None:
     team, other = f"{SMALLEST} (conflict_{team})", f"{SMALLEST} (conflict_{other})"
     # The players are the only record of the conflict
     assert qualification.players == {
-        GREEDOR_NAME: ["squillero"],
+        GREEDOR_NAME: ["avid-accumulator"],
         team: ["alpha", "alpha2"],
         other: ["alpha3"],
     }
@@ -915,9 +915,9 @@ def test_qualify_checks_its_input(tmp_path: Path) -> None:
     assert run("prepare-deal", *SIZE, "--seed", "1") == 0
     assert run("qualify") == 1
     # With the player to beat, but not in the given directory
-    for handle in ("squillero", "epsilon"):
+    for handle in ("avid-accumulator", "epsilon"):
         (submissions / handle).mkdir()
-        shutil.copy(PROJECT / "submissions/squillero/player.py", submissions / handle)
+        shutil.copy(PROJECT / "submissions/avid-accumulator/player.py", submissions / handle)
     write_json("sweepstone.json", {"directories": {"submissions": "nowhere"}})
     assert run("qualify") == 1
     # With two players with the NAME of the player to beat
@@ -935,7 +935,7 @@ def test_qualify_ignores_the_directories_starting_with_underscore(
 ) -> None:
     submissions = tmp_path / "submissions"
     for handle, source in [
-        ("squillero", PROJECT / "submissions/squillero/player.py"),
+        ("avid-accumulator", PROJECT / "submissions/avid-accumulator/player.py"),
         ("alpha", PROJECT / "tests/players/smallest.py"),
         # Neither loaded nor signed: no_super can't even be loaded
         ("_draft", PROJECT / "tests/players/idle.py"),
@@ -950,8 +950,8 @@ def test_qualify_ignores_the_directories_starting_with_underscore(
         directory = Path("submissions", handle)
         assert f"Ignoring {directory}: name starting with '_'" in caplog.text
     qualification = Qualification.load(tmp_path / "deals")
-    assert set(qualification.signatures) == {"squillero", "alpha"}
-    assert qualification.players == {GREEDOR_NAME: ["squillero"], SMALLEST: ["alpha"]}
+    assert set(qualification.signatures) == {"avid-accumulator", "alpha"}
+    assert qualification.players == {GREEDOR_NAME: ["avid-accumulator"], SMALLEST: ["alpha"]}
     assert qualification.rejected == {}
 
 
@@ -1093,7 +1093,7 @@ def test_play_keeps_the_games_of_a_player_renamed_by_a_conflict(
 ) -> None:
     submissions = tmp_path / "submissions"
     for handle, source in [
-        ("squillero", PROJECT / "submissions/squillero/player.py"),
+        ("avid-accumulator", PROJECT / "submissions/avid-accumulator/player.py"),
         ("alpha", PROJECT / "tests/players/smallest.py"),
     ]:
         (submissions / handle).mkdir(parents=True)
@@ -1133,9 +1133,9 @@ def test_play_keeps_the_games_of_a_player_renamed_by_a_conflict(
 def test_qualify_with_only_the_player_to_beat(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    (tmp_path / "submissions/squillero").mkdir(parents=True)
+    (tmp_path / "submissions/avid-accumulator").mkdir(parents=True)
     shutil.copy(
-        PROJECT / "submissions/squillero/player.py", tmp_path / "submissions/squillero"
+        PROJECT / "submissions/avid-accumulator/player.py", tmp_path / "submissions/avid-accumulator"
     )
     assert run("prepare-deal", *SIZE, "--seed", "1") == 0
     with caplog.at_level(logging.WARNING, logger="sweepstone"):

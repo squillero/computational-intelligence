@@ -59,8 +59,8 @@ def _captured(table: _Table, card: int) -> list[int]:
 
 class Player(sweepstone.Player):
     NAME = "Celestial Custodian"
-    AUTHOR = "GitHub Copilot"
-    POLITO_ID = "s000000"
+    AUTHOR = "Giovanni Squillero"
+    POLITO_ID = "d3584"
 
     TIME_BUDGET = 0.75
     DEPTH = 4

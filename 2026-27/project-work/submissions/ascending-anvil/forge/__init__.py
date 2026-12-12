@@ -3,4 +3,4 @@
 # https://github.com/squillero/computational-intelligence
 # Free under certain conditions; see LICENSE for details.
 
-BLOGGS = 42
+FORGE = 42

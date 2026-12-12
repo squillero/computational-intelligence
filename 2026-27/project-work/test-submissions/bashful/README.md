@@ -1,6 +1,6 @@
 # Bashful
 
-- **Author:** Cinderella
+- **Author:** Giovanni Squillero
 - **Date:** 2026-12-10
 
 ## Strategy
