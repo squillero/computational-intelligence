@@ -5,7 +5,7 @@
 
 ## Strategy
 
-One of the seven dwarves, each failing in a way of its own, to show how the framework copes with broken submissions. When it plays at all, it plays the smallest card in its hand.
+One of the seven dwarves: five of them, each failing in a way of its own, show how the framework copes with broken submissions; Doc and Grumpy play well. When it plays at all, it plays the smallest card in its hand.
 
 ## How It Fails
 
