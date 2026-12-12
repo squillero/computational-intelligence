@@ -51,6 +51,7 @@ computational-intelligence/                  (the course repository)
         │   ├── STUDENT_HANDLE/              ← YOUR REPOSITORY: STUDENT_HANDLE/sweepstone
         │   │   └── player.py
         │   ├── anarchic-ape/                (an example player)
+        │   ├── anthropic-claude/            (an example player, written by Claude)
         │   ├── ascending-anvil/             (an example player)
         │   └── avid-accumulator/            (Greedor the Collector, the player to beat)
         └── seven-test-submissions/          (more players, to copy in submissions/)
