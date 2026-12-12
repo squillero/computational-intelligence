@@ -1,13 +1,10 @@
 # Oracle of Phantom Hands
 
-- **Author:** Claude (Anthropic)
-- **Date:** 2026-12-09
+The player was written by Claude (Claude Code) from this prompt alone:
+
+> create anthropic-claude in submissions and create a good player for sweepstone.
 
 ## Strategy
-
-The player was written by Claude (Claude Code) from this prompt:
-
-> create a good player for sweepstone.
 
 Perfect-Information Monte Carlo (PIMC) search over a depth-limited max^n tree.
 

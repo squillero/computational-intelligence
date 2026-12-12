@@ -15,5 +15,6 @@
 # example players are part of the course repository
 /submissions/*
 !/submissions/anarchic-ape/
+!/submissions/anthropic-claude/
 !/submissions/ascending-anvil/
 !/submissions/avid-accumulator/

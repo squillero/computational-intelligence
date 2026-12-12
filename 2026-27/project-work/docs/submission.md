@@ -53,14 +53,14 @@ computational-intelligence/                  (the course repository)
         │   ├── anarchic-ape/                (an example player)
         │   ├── ascending-anvil/             (an example player)
         │   └── avid-accumulator/            (Greedor the Collector, the player to beat)
-        └── test-submissions/                (more players, to copy in submissions/)
+        └── seven-test-submissions/          (more players, to copy in submissions/)
 ```
 
 `submissions/STUDENT_HANDLE` is a **repository of its own**, a clone of your `sweepstone`, inside the course repository, which ignores it: apart from the example players, `submissions/` is in the `.gitignore` of the course repository, so `git status` there stays clean, and `git pull` updates the framework and leaves your repository alone.
 
 Work directly in `computational-intelligence/2026-27/project-work/submissions/STUDENT_HANDLE`: there, `git` commits to and pushes to your `sweepstone` on GitHub, not to the course repository. Commit and push as needed, and `git pull` there if a teammate pushed.
 
-Keep `submissions/avid-accumulator`: *Greedor the Collector* is the player to beat, and `qualify` stops without it. To test your player against more opponents, copy those you need from `test-submissions/` into `submissions/`, as in `cp -r test-submissions/doc submissions/`, and delete them when done; a copy whose name starts with `_`, such as `submissions/_doc`, is ignored by `sweepstone-cup.py` (see [sweepstone-cup.md](sweepstone-cup.md#qualify)).
+Keep `submissions/avid-accumulator`: *Greedor the Collector* is the player to beat, and `qualify` stops without it. To test your player against more opponents, copy those you need from `seven-test-submissions/` into `submissions/`, as in `cp -r seven-test-submissions/sleepy submissions/`, and delete them when done; a copy whose name starts with `_`, such as `submissions/_sleepy`, is ignored by `sweepstone-cup.py` (see [sweepstone-cup.md](sweepstone-cup.md#qualify)).
 
 The players run in the environment of the course, on the free-threaded build of Python 3.14 (see [tournament.md](tournament.md#the-machine)). All the commands below run from `project-work`, in the course repository.
 

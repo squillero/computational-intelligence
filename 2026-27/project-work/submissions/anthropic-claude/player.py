@@ -124,8 +124,8 @@ class Player(sweepstone.Player):
     """
 
     NAME = "Oracle of Phantom Hands"
-    AUTHOR = "Giovanni Squillero"
-    POLITO_ID = "d3584"
+    AUTHOR = "Claude (Anthropic)"
+    POLITO_ID = "s000000"
 
     TIME_BUDGET = 0.75
     OWN_WEIGHT_OF_OPPONENT = 0.5
