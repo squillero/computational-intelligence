@@ -1,6 +1,6 @@
 # Oracle of Phantom Hands
 
-The player was written by Claude (Claude Code) from this prompt alone:
+A player for the Sweepstone competition 2026/27. It was written by Claude (Claude Code) from this prompt alone:
 
 > create anthropic-claude in submissions and create a good player for sweepstone.
 
