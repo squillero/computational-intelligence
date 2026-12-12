@@ -4,7 +4,7 @@
 
 A submission is a directory `submissions/<github-handle>/` with a file `player.py` that defines a class named `Player`, derived from `sweepstone.Player`. Only `player.py` is loaded: the other files of the directory, Python modules and packages included, are for the player's own use (`player.py` can import them). The framework does not load them, but it signs them with the rest of the code, to tell whether the submissions with the same `NAME` are the same player (see [Running the Competition](#running-the-competition)). Any code the player uses beyond the course environment must be there, as source files; its authors are responsible for it, and the instructors may ask questions about it (see [submission.md](submission.md#what-the-player-may-import)).
 
-The submission is collected from GitHub: the content of the directory `sweepstone`, at the top level of the repository each student uses for the course, is copied into `submissions/<github-handle>/`. For example, for the GitHub handle `G-0x733` and the repository `ci26`, `https://github.com/G-0x733/ci26` holds in `sweepstone/` everything that goes in `submissions/G-0x733/`: `player.py`, and any other file it uses. See [submission.md](submission.md) for what to do, step by step.
+The submission is collected from GitHub: each student's repository `sweepstone`, `https://github.com/<github-handle>/sweepstone`, is the submodule `submissions/<github-handle>/` of the course repository, pulled at the deadline. For example, for the GitHub handle `G-0x733`, `https://github.com/G-0x733/sweepstone` holds everything that goes in `submissions/G-0x733/`: `player.py`, at its top level, and any other file it uses. See [submission.md](submission.md) for what to do, step by step.
 
 The base class, in short:
 
@@ -170,7 +170,7 @@ The configuration is `sweepstone.json`, in the current directory, or the file gi
 All the keys are optional; a key left out takes its default, so an empty object, `{}`, gives all the defaults:
 
 - `directories`: the paths of the directories, relative to the current directory: the pool of `deals`, with the results of the matches (default: `deals`), and the `submissions`, one directory each (default: `submissions`).
-- `qualifier`: the `NAME` of the player to beat, which must be the player of one of the submissions, and of one only (default: `Greedor the Collector`, the player of `submissions/squillero`).
+- `qualifier`: the `NAME` of the player to beat, which must be the player of one of the submissions, and of one only (default: `Greedor the Collector`, the player of `submissions/avid-accumulator`).
 - `default_verbosity`: the level of the messages on the screen when `sweepstone-cup.py` runs without `-q`, `-v`, or `-vv`: `WARNING`, only the warnings and the errors; `INFO`, as `-v`, also the progress; `DEBUG`, as `-vv` or `--debug`, also every game, and what the players write. The case is ignored (default: `WARNING`).
 - `seed`: the seed of the random deals; each deal is drawn from the seed and its number, so that the same runs of `prepare-deal` make the same pool. Without it, a warning says that the pool changes at each run.
 - `default_rounds`: the rounds each pair of players plays on a deal, unless the deal sets its own; in each round, each player moves first once (default: 1). The qualification always plays one round.
@@ -207,8 +207,8 @@ The `deals/submissions.json` written by `qualify` is all that `info`, `play`, an
     "submissions": "submissions",
     "deals": ["000", "001", "002", "003", "004"],
     "players": {
-        "Chaos Monkey": ["jane-doe", "john-doe"],
-        "Greedor the Collector": ["squillero"],
+        "Chaos Monkey": ["anarchic-ape", "ascending-anvil"],
+        "Greedor the Collector": ["avid-accumulator"],
         "Sequential Hammer (conflict_0x5B7E1468)": ["joe-bloggs"],
         "Sequential Hammer (conflict_0x7D93A5F6)": ["ann-other"]
     },
@@ -219,12 +219,12 @@ The `deals/submissions.json` written by `qualify` is all that `info`, `play`, an
         "Sequential Hammer (conflict_0x7D93A5F6)": 4
     },
     "signatures": {
-        "ann-other": "5b0f…(128 hexadecimal digits)",
-        "jane-doe": "9c1e…",
+        "anarchic-ape": "9c1e…(128 hexadecimal digits)",
+        "ann-other": "5b0f…",
+        "ascending-anvil": "9c1e…",
+        "avid-accumulator": "e5a0…",
         "joe-bloggs": "07d4…",
-        "john-doe": "9c1e…",
-        "mallory": "c2a7…",
-        "squillero": "e5a0…"
+        "mallory": "c2a7…"
     },
     "competitors": ["Chaos Monkey", "Sequential Hammer (conflict_0x7D93A5F6)"],
     "excluded": {
@@ -239,7 +239,7 @@ The `deals/submissions.json` written by `qualify` is all that `info`, `play`, an
 }
 ```
 
-The signature of a submission is the 512-bit BLAKE2b of the files of its code: its Python files (`.py`), and those that look like data, such as `.json`, `.yaml`, `.csv`, `.sql`, `.dat`, `.bin`, `.npy`, `.pkl`, or `.pt` (the whole list is `SIGNED_SUFFIXES`, in `sweepstone/_signature.py`); the others, such as `README.md`, notes in `.txt`, or pictures, don't count. The tag in the `NAME` of a player in conflict is the 32-bit BLAKE2b of the signature. The signature ignores what may differ between the submissions of a team: `AUTHOR` and `POLITO_ID` in `player.py`, and what editors may change on their own, such as blanks, tabs, indentation, line ends, and, in Python files, quotes and comments. Hidden files and `__pycache__` are left out. `play` checks the signatures, and stops if the code of a competitor changed after `qualify`.
+The signature of a submission is the 512-bit BLAKE2b of the files of its code: its Python files (`.py`), and those that look like data, such as `.json`, `.yaml`, `.csv`, `.sql`, `.dat`, `.bin`, `.npy`, `.pkl`, or `.pt` (the whole list is `SIGNED_SUFFIXES`, in `sweepstone/_signature.py`); the others, such as `README.md`, notes in `.txt`, or pictures, don't count. The tag in the `NAME` of a player in conflict is the 32-bit BLAKE2b of the signature. The signature ignores what may differ between the submissions of a team: `AUTHOR` and `POLITO_ID` in `player.py`, and what editors may change on their own, such as blanks, tabs, indentation, line ends, and, in Python files, quotes and comments. Hidden files, such as `.gitignore` and the `.git` of a submodule, and `__pycache__` are left out. `play` checks the signatures, and stops if the code of a competitor changed after `qualify`.
 
 Each run of `qualify` writes a new `submissions.json`, and keeps the previous one renamed with the date and time, as `deals/submissions-YYYYMMDD-HHMMSS.json`; nothing reads the backups.
 

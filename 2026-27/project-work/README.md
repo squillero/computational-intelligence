@@ -15,6 +15,6 @@ The documentation is in six parts:
 
 In short (the details are in [docs/submission.md](docs/submission.md)):
 
-1. Write your player in the directory `sweepstone` of your course repository, in `player.py` (to test it, link the directory as `submissions/<github-handle>`; the instructors will copy it there for the competition): a class named `Player`, derived from `sweepstone.Player` (see [docs/package.md](docs/package.md)). *Greedor the Collector*, in `submissions/squillero/player.py`, is an example (see [docs/greedor.md](docs/greedor.md)).
+1. Write your player in `player.py`, at the top level of your own GitHub repository `sweepstone`, which must be public at the deadline (to test it, clone it as `submissions/<github-handle>`, where the instructors will add it, as a submodule, for the competition, and work there): a class named `Player`, derived from `sweepstone.Player` (see [docs/package.md](docs/package.md)). *Greedor the Collector*, in `submissions/avid-accumulator/player.py`, is an example (see [docs/greedor.md](docs/greedor.md)).
 2. Check it against *Greedor the Collector*: after writing the configuration and the deals, once, with `init` and `prepare-deal`, `uv run sweepstone-cup.py qualify` plays each submission in `submissions/` against it and lists those that qualify (see [docs/submission.md](docs/submission.md#3-check-the-player)). A player that does not beat it is excluded from the competition (see [docs/tournament.md](docs/tournament.md)).
-3. Commit and push the directory `sweepstone` of your course repository before the deadline.
+3. Commit and push your repository `sweepstone` before the deadline.

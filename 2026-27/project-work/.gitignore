@@ -3,7 +3,17 @@
 # https://github.com/squillero/computational-intelligence
 # Free under certain conditions; see LICENSE for details.
 
-# The deals and the results of the competition, made by sweepstone-cup.py
-/deals/
 # The configuration, written by sweepstone-cup.py init
 /sweepstone.json
+# The configuration to qualify against Chaos Monkey (see docs/submission.md)
+/chaos.json
+
+# The deals and the results of the competition, made by sweepstone-cup.py
+/deals/
+
+# The students' repositories, cloned in submissions/ to test them; only the
+# example players are part of the course repository
+/submissions/*
+!/submissions/anarchic-ape/
+!/submissions/ascending-anvil/
+!/submissions/avid-accumulator/
